@@ -19,6 +19,8 @@ Needs the official [scrcpy](https://github.com/Genymobile/scrcpy/releases) Linux
 
 App icons are optional: run `realink/android/build.sh` once (needs a JDK and the Android SDK). It builds a small helper that runs on the phone over `adb`, draws the icons, and is deleted again. Icons are cached in `~/.cache/realink/icons`.
 
+Closing the window keeps REA Link running so incoming calls raise a desktop notification with Answer and Hang up. Quit from the ⋮ menu. **Start at login** is in the same menu. Run `./install.sh` once, or GNOME may not show the notifications.
+
 ## Test
 
     python3 -m unittest discover -s tests -v

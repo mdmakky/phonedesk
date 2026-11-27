@@ -3,7 +3,7 @@ import unittest
 from realink.engine.bus import EngineError
 from realink.engine.devices import Device
 from realink.engine.calls import Call
-from realink.ui.state import call_ended, view_state
+from realink.ui.state import call_ended, ringing, view_state
 
 
 class Stub:
@@ -39,3 +39,15 @@ class CallEndedTest(unittest.TestCase):
         self.assertFalse(call_ended([one], [Call("/c1", "1", "active")]))
         self.assertTrue(call_ended([one], []))
         self.assertTrue(call_ended([one, two], [two]))
+
+
+class RingingTest(unittest.TestCase):
+    def test_alert_starts_once_and_stops_when_answered_or_gone(self):
+        ring, talk = Call("/c1", "1", "incoming"), Call("/c1", "1", "active")
+        self.assertEqual(ringing(None, [ring]), ([ring], []))
+        self.assertEqual(ringing([ring], [ring]), ([], []))
+        self.assertEqual(ringing([ring], [talk]), ([], ["/c1"]))
+        self.assertEqual(ringing([ring], []), ([], ["/c1"]))
+        waiting = Call("/c2", "2", "waiting")
+        self.assertEqual(ringing([talk], [talk, waiting]), ([waiting], []))
+        self.assertEqual(ringing([], [Call("/c3", "3", "dialing")]), ([], []))
