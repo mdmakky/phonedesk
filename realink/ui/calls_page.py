@@ -5,6 +5,7 @@ from gi.repository import GLib
 from ..engine import phonebook
 from ..engine.bus import Bus, EngineError
 from ..engine.calls import NO_PHONE
+from .state import call_ended
 from .widgets import Adw, Gtk, button, clear, row
 
 KEYS = (("1", ""), ("2", "ABC"), ("3", "DEF"), ("4", "GHI"), ("5", "JKL"), ("6", "MNO"),
@@ -16,7 +17,8 @@ class CallsPage(Gtk.Box):
         super().__init__()
         self.calls, self.guard, self.on_incoming = calls, guard, on_incoming
         self.shown = None
-        self.contacts, self.loading, self.attempted = [], False, False
+        self.contacts, self.loading, self.stale = [], False, False
+        self.connect("map", lambda _w: self.load())  # fresh history each time the tab opens
 
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, hexpand=True,
                        margin_top=18, margin_bottom=12, margin_start=16, margin_end=16)
@@ -106,9 +108,12 @@ class CallsPage(Gtk.Box):
             address = self.calls.address()
         except EngineError:
             address = None
-        if self.loading or not address:
+        if not address:
             return
-        self.loading = self.attempted = True
+        if self.loading:
+            self.stale = True  # fetch again when the running one finishes
+            return
+        self.loading = True
         self.note.set_label("Loading history and contacts…")
 
         def work():
@@ -122,6 +127,9 @@ class CallsPage(Gtk.Box):
 
     def _loaded(self, contacts, history, error):
         self.loading = False
+        if self.stale:
+            self.stale = False
+            self.load()
         if error:
             self.note.set_label(f"{error}. On the phone, allow contact and call history "
                                 "sharing for this computer in Bluetooth settings.")
@@ -149,13 +157,14 @@ class CallsPage(Gtk.Box):
         except EngineError:
             available, current = False, []
         self.call.set_sensitive(available)
-        if available and not self.attempted and self.get_mapped():
-            self.load()
         self.status.set_label(NO_PHONE if not available else
                               "")
         self.status.set_visible(bool(self.status.get_label()))
         if current == self.shown:
             return
+        if call_ended(self.shown, current):
+            # the phone needs a moment to write the call into its log
+            GLib.timeout_add_seconds(3, lambda: self.load() and False)
         ringing = any(c.state == "incoming" for c in current)
         if ringing and not any(c.state == "incoming" for c in self.shown or []):
             self.on_incoming()
