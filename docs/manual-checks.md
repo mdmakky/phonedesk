@@ -9,6 +9,8 @@ Install on the PC:
 
     sudo dnf install kdeconnectd android-tools fuse-sshfs
 
+Installed 2026-11-28: kdeconnectd 26.08.3, android-tools 37.0.0p1, fuse-sshfs 3.7.6.
+
 | Check | How | Result |
 |---|---|---|
 | Pairing | `kdeconnect-cli -l`, then `kdeconnect-cli --pair --device <id>` | not run |
