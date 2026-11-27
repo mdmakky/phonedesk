@@ -75,7 +75,8 @@ class SidePanel(Gtk.Box):
         self.warning.add_css_class("note-card")
         self.warning.add_css_class("warning-card")
         text = label("body", "Notification access is off for KDE Connect on the phone, "
-                             "so nothing can show up here.")
+                             "so nothing can show up here. After allowing it, close KDE Connect on the "
+                             "phone and open it again.")
         self.open_setting = Gtk.Button(label="Open that setting on the phone", halign=Gtk.Align.START)
         self.open_setting.add_css_class("link-action")
         self.open_setting.connect("clicked", lambda _b: self._open_setting())
