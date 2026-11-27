@@ -13,7 +13,7 @@ from .widgets import Gtk
 class PhotosPage(Gtk.Box):
     def __init__(self, toast):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8,
-                         margin_top=22, margin_start=26, margin_end=14)
+                         margin_top=24, margin_start=24, margin_end=24)
         self.toast, self.bus, self.device_id, self.roots = toast, None, None, []
         self.attempted = False
         self.pool = ThreadPoolExecutor(max_workers=2)
@@ -34,7 +34,7 @@ class PhotosPage(Gtk.Box):
         self.store = Gio.ListStore(item_type=Gio.File)
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", lambda _f, item: item.set_child(
-            Gtk.Picture(width_request=148, height_request=148, content_fit=Gtk.ContentFit.COVER,
+            Gtk.Picture(width_request=221, height_request=216, content_fit=Gtk.ContentFit.COVER,
                         can_shrink=True)))
         factory.connect("bind", self._bind)
         grid = Gtk.GridView(model=Gtk.NoSelection(model=self.store), factory=factory,
