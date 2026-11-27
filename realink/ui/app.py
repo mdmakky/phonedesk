@@ -2,6 +2,7 @@ from pathlib import Path
 
 from gi.repository import Gdk, Gio, GLib
 
+from .. import autostart
 from ..engine.bus import Bus, EngineError
 from ..engine.calls import SERVICE as TELEPHONY, Calls
 from ..engine.devices import Devices
@@ -21,16 +22,51 @@ NO_ENGINE = "KDE Connect service is not available. Install it with: sudo dnf ins
 
 
 class App(Adw.Application):
-    def __init__(self):
+    def __init__(self, background=False):
         super().__init__(application_id="io.github.realink")
+        self.start_hidden, self.name_of = background, lambda number: number
         self.window = self.bus = self.devices = self.device = None
         self.watched, self.pending = set(), False
 
     def do_activate(self):
+        hidden = False
         if self.window is None:
             self._build()
-        self.window.present()
+            self._actions()
+            self.window.set_hide_on_close(True)  # keep watching for calls
+            self.hold()
+            hidden = self.start_hidden
+        if not hidden:
+            self.window.present()
         self.refresh()
+
+    def _actions(self):
+        for name, handler in (("answer", lambda p: self.guard(self.calls.calls.answer, p)),
+                              ("hangup", lambda p: self.guard(self.calls.calls.hangup, p))):
+            action = Gio.SimpleAction.new(name, GLib.VariantType("s"))
+            action.connect("activate", lambda _a, target, h=handler: h(target.get_string()))
+            self.add_action(action)
+        show = Gio.SimpleAction.new("show", None)
+        show.connect("activate", lambda *_: self.window.present())
+        self.add_action(show)
+
+    def _ring(self, started, stopped):
+        for path in stopped:
+            self.withdraw_notification(path)
+        for call in started:
+            if self.window.is_active():
+                continue  # the Calls tab is already in front of the user
+            note = Gio.Notification.new("Incoming call")
+            note.set_body(self.name_of(call.number))
+            note.set_priority(Gio.NotificationPriority.URGENT)
+            note.set_default_action("app.show")
+            for label, action in (("Answer", "app.answer"), ("Hang up", "app.hangup")):
+                note.add_button_with_target(label, action, GLib.Variant("s", call.path))
+            self.send_notification(call.path, note)
+
+    def _contacts(self, contacts):
+        self.name_of = name_lookup(contacts)
+        self.messages.set_names(self.name_of)
 
     def do_shutdown(self):
         if self.window:
@@ -97,7 +133,7 @@ class App(Adw.Application):
         try:
             calls = CallsPage(Calls(Bus(TELEPHONY)), self.guard,
                               lambda: self.tabs["Calls"].set_active(True),
-                              lambda contacts: self.messages.set_names(name_lookup(contacts)))
+                              self._contacts, self._ring)
         except EngineError:
             calls = None
         self.calls = calls
@@ -141,6 +177,14 @@ class App(Adw.Application):
             item.add_css_class("flat")
             item.connect("clicked", lambda _b, a=action: (popover.popdown(), a()))
             choices.append(item)
+        login = Gtk.CheckButton(label="Start at login", active=autostart.enabled(), margin_start=10,
+                                margin_top=6, margin_bottom=6)
+        login.connect("toggled", lambda c: self._set_autostart(c.get_active()))
+        choices.append(login)
+        close = Gtk.Button(child=Gtk.Label(label="Quit REA Link", xalign=0))
+        close.add_css_class("flat")
+        close.connect("clicked", lambda _b: self.quit())
+        choices.append(close)
         menu.set_popover(popover)
 
         bar = Gtk.Box(spacing=6, margin_end=10, margin_bottom=4)
@@ -174,6 +218,12 @@ class App(Adw.Application):
         box.append(Gtk.WindowHandle(child=titlebar))
         box.append(body)
         return box
+
+    def _set_autostart(self, on):
+        try:
+            autostart.set_enabled(on)
+        except OSError as e:
+            self.toast(f"Could not change start at login: {e}")
 
     def _mirror(self):
         if self.apps.serial:

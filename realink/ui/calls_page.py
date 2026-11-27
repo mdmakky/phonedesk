@@ -5,7 +5,7 @@ from gi.repository import GLib
 from ..engine import phonebook
 from ..engine.bus import Bus, EngineError
 from ..engine.calls import NO_PHONE
-from .state import call_ended
+from .state import call_ended, ringing
 from .widgets import Adw, Gtk, button, clear, row
 
 KEYS = (("1", ""), ("2", "ABC"), ("3", "DEF"), ("4", "GHI"), ("5", "JKL"), ("6", "MNO"),
@@ -13,12 +13,14 @@ KEYS = (("1", ""), ("2", "ABC"), ("3", "DEF"), ("4", "GHI"), ("5", "JKL"), ("6",
 
 
 class CallsPage(Gtk.Box):
-    def __init__(self, calls, guard, on_incoming, on_contacts=lambda _c: None):
+    def __init__(self, calls, guard, on_incoming, on_contacts=lambda _c: None,
+                 on_ring=lambda _started, _stopped: None):
         super().__init__()
         self.calls, self.guard, self.on_incoming = calls, guard, on_incoming
         self.shown = None
         self.contacts, self.loading, self.stale = [], False, False
         self.on_contacts, self.fetched = on_contacts, False
+        self.on_ring = on_ring
         self.connect("map", lambda _w: self.load())  # fresh history each time the tab opens
 
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, hexpand=True,
@@ -194,9 +196,10 @@ class CallsPage(Gtk.Box):
         if call_ended(self.shown, current):
             # the phone needs a moment to write the call into its log
             GLib.timeout_add_seconds(3, lambda: self.load() and False)
-        ringing = any(c.state == "incoming" for c in current)
-        if ringing and not any(c.state == "incoming" for c in self.shown or []):
+        started, stopped = ringing(self.shown, current)
+        if started:
             self.on_incoming()
+        self.on_ring(started, stopped)
         self.shown = current
         self.listbox.remove_all()
         self.listbox.set_visible(bool(current))
