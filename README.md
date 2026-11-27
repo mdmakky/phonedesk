@@ -17,6 +17,8 @@ Install KDE Connect on the phone and keep both on the same Wi-Fi. For calls, pai
 
 Needs the official [scrcpy](https://github.com/Genymobile/scrcpy/releases) Linux build (tested with 5.0.1) unpacked into `~/.local/share/realink/scrcpy`; check its SHA-256 against `SHA256SUMS.txt` first. On the phone turn on Developer options > Wireless debugging and pair from the Apps tab. A paired computer can control the phone, so use it only on a trusted network and turn it off when done.
 
+App icons are optional: run `realink/android/build.sh` once (needs a JDK and the Android SDK). It builds a small helper that runs on the phone over `adb`, draws the icons, and is deleted again. Icons are cached in `~/.cache/realink/icons`.
+
 ## Test
 
     python3 -m unittest discover -s tests -v

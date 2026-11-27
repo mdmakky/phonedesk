@@ -15,6 +15,7 @@ class AppsPage(Gtk.Box):
                          margin_top=22, margin_start=26, margin_end=18, margin_bottom=12)
         self.toast, self.mirror = toast, mirror or Mirror()
         self.addresses, self.serial, self.all_apps, self.busy = [], None, [], False
+        self.icons = {}
 
         title = label("page-title", "Apps")
         title.set_hexpand(True)
@@ -112,6 +113,19 @@ class AppsPage(Gtk.Box):
         self.screen_button.set_sensitive(self.serial is not None)
         self.search.set_visible(bool(self.all_apps))
         self._fill()
+        if self.all_apps:
+            self._load_icons()
+
+    def _load_icons(self):
+        # second step, so the list is usable while icons are still being drawn
+        mirror, serial, packages = self.mirror, self.serial, [a.package for a in self.all_apps]
+
+        def done(icons, error):
+            if icons:
+                self.icons = icons
+                self._fill()
+
+        self._background("Getting app icons\u2026", lambda: mirror.icons(serial, packages), done)
 
     def _pair(self):
         address, code = self.address.get_text(), self.code.get_text()
@@ -130,7 +144,10 @@ class AppsPage(Gtk.Box):
             if query and query not in app.name.lower():
                 continue
             face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=8, margin_bottom=8)
-            face.append(Adw.Avatar(size=48, text=app.name, show_initials=True))
+            if app.package in self.icons:
+                face.append(Gtk.Image(file=str(self.icons[app.package]), pixel_size=48))
+            else:
+                face.append(Adw.Avatar(size=48, text=app.name, show_initials=True))
             face.append(Gtk.Label(label=app.name, ellipsize=3, max_width_chars=12))
             child = Gtk.FlowBoxChild(child=face, tooltip_text=app.name)
             child.app = app

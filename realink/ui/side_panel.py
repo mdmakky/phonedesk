@@ -1,4 +1,10 @@
+import threading
+
+from gi.repository import GLib
+
+from ..engine.bus import EngineError
 from ..engine.features import Features
+from ..engine.mirror import Mirror
 from ..engine.notifications import Notifications
 from .widgets import Gtk, button, clear, label, row
 
@@ -10,6 +16,8 @@ class SidePanel(Gtk.Box):
         self.guard = guard  # runs an action, turning EngineError into a toast
         self.features = self.notes = None
         self.drafts, self.shown = {}, None
+        self.mirror, self.addresses = Mirror(), []
+        self.access, self.checking = None, False  # notification access: None until adb can tell
 
         self.name = label("device")
         self.link_icon = Gtk.Image(icon_name="network-wireless-symbolic")
@@ -63,7 +71,18 @@ class SidePanel(Gtk.Box):
         self.listbox.add_css_class("notes")
         scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, child=self.listbox)
 
-        for w in (phone, self.actions, self.media, Gtk.Separator(), header, scroll):
+        self.warning = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, visible=False)
+        self.warning.add_css_class("note-card")
+        self.warning.add_css_class("warning-card")
+        text = label("body", "Notification access is off for KDE Connect on the phone, "
+                             "so nothing can show up here.")
+        self.open_setting = Gtk.Button(label="Open that setting on the phone", halign=Gtk.Align.START)
+        self.open_setting.add_css_class("link-action")
+        self.open_setting.connect("clicked", lambda _b: self._open_setting())
+        self.warning.append(text)
+        self.warning.append(self.open_setting)
+
+        for w in (phone, self.actions, self.media, Gtk.Separator(), header, self.warning, scroll):
             self.append(w)
 
     def _quick(self, tooltip, icon, on_click):
@@ -85,6 +104,7 @@ class SidePanel(Gtk.Box):
         (self.dot.add_css_class if online else self.dot.remove_css_class)("online")
         if not online:
             self.media.set_visible(False)
+            self.warning.set_visible(False)
             self._message("Phone not reachable", "Check both are on the same Wi-Fi.")
             return
         battery = self.features.battery()
@@ -106,6 +126,37 @@ class SidePanel(Gtk.Box):
             self._message("Notifications are off", "Allow notification access for KDE Connect on the phone.")
             return
         self.guard(self._fill)
+        self._check_access()
+
+    def _adb(self, work, done=lambda _result: None):
+        """Run adb off the UI thread. Without adb the answer stays unknown."""
+        addresses = list(self.addresses)
+
+        def run():
+            result = None
+            try:
+                serial = self.mirror.serial(addresses) if self.mirror.installed() else None
+                if serial:
+                    result = work(serial)
+            except EngineError:
+                pass
+            GLib.idle_add(lambda: done(result) and False)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _check_access(self):
+        if self.checking or self.access or not self.addresses:
+            return
+        self.checking = True
+
+        def done(access):
+            self.checking, self.access = False, access
+            self.warning.set_visible(access is False)
+
+        self._adb(self.mirror.has_notification_access, done)
+
+    def _open_setting(self):
+        self._adb(self.mirror.open_notification_settings)
 
     def _message(self, title, text):
         self.shown = None
@@ -118,7 +169,8 @@ class SidePanel(Gtk.Box):
         if notes == self.shown:
             return  # rebuilding would drop focus from a reply being typed
         if not notes:
-            self._message("No notifications", "New phone notifications show up here.")
+            self._message("No notifications", "New phone notifications show up here. If the phone has some, "
+                          "allow Notification access for KDE Connect.")
             self.shown = notes
             return
         self.shown = notes
