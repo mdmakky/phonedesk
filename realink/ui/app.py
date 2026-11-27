@@ -3,14 +3,16 @@ from pathlib import Path
 from gi.repository import Gdk, Gio, GLib
 
 from ..engine.bus import Bus, EngineError
+from ..engine.calls import SERVICE as TELEPHONY, Calls
 from ..engine.devices import Devices
 from ..engine.features import Features
 from ..engine.notifications import Notifications
+from .calls_page import CallsPage
 from .onboarding import Onboarding
 from .photos_page import PhotosPage
 from .side_panel import SidePanel
 from .state import view_state
-from .widgets import Adw, Gtk
+from .widgets import Adw, Gtk, button
 
 NO_ENGINE = "KDE Connect service is not available. Install it with: sudo dnf install kdeconnectd"
 
@@ -80,39 +82,54 @@ class App(Adw.Application):
 
     def _main_view(self):
         # shortcut: fixed two columns, add a collapsing layout if narrow screens matter
-        self.side = SidePanel(self.guard, self._choose, self._clipboard)
+        self.side = SidePanel(self.guard, self._choose)
         self.photos = PhotosPage(self.toast)
-        pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, vexpand=True)
-        tabs = Gtk.Box(spacing=30, halign=Gtk.Align.CENTER)
-        first = None
+        pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, vexpand=True, hexpand=True)
+        tabs = Gtk.Box(spacing=26, hexpand=True, margin_start=14)
+        self.tabs = {}
+        try:
+            calls = CallsPage(Calls(Bus(TELEPHONY)), self.guard,
+                              lambda: self.tabs["Calls"].set_active(True))
+        except EngineError:
+            calls = None
         for name, icon, child in (
-                ("Messages", "mail-unread-symbolic", None), ("Photos", "image-x-generic-symbolic", self.photos),
-                ("Apps", "view-app-grid-symbolic", None), ("Calls", "call-start-symbolic", None)):
+                ("Calls", "call-start-symbolic", calls), ("Messages", "mail-unread-symbolic", None),
+                ("Photos", "image-x-generic-symbolic", self.photos), ("Apps", "view-app-grid-symbolic", None)):
             child = child or Adw.StatusPage(title=name, icon_name=icon, description="Coming in a later version")
             pages.add_named(child, name)
-            tab = Gtk.ToggleButton(label=name)
+            tab = Gtk.ToggleButton(child=Adw.ButtonContent(icon_name=icon, label=name))
             tab.add_css_class("tab")
             tab.connect("toggled", lambda t, n=name: t.get_active() and pages.set_visible_child_name(n))
             tabs.append(tab)
-            if first:
-                tab.set_group(first)
-            first = first or tab
-            if name == "Photos":
-                photos_tab = tab
-        photos_tab.set_active(True)
+            if self.tabs:
+                tab.set_group(self.tabs["Calls"])
+            self.tabs[name] = tab
+        self.tabs["Photos"].set_active(True)
+        if calls:
+            # shortcut: polls the call list, use ObjectManager signals if the delay is noticed
+            GLib.timeout_add_seconds(2, lambda: calls.refresh() or True)
+            calls.refresh()
 
-        bar = Gtk.CenterBox()
-        bar.set_center_widget(tabs)
-        bar.set_end_widget(Gtk.WindowControls(side=Gtk.PackType.END))
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
-        content.add_css_class("card")
-        content.set_overflow(Gtk.Overflow.HIDDEN)
+        bar = Gtk.Box(spacing=6, margin_top=6, margin_end=8)
+        bar.append(tabs)
+        bar.append(button("edit-paste-symbolic", "Send clipboard text to phone", self._clipboard))
+        bar.append(Gtk.WindowControls(side=Gtk.PackType.END))
+        content = Gtk.Box(vexpand=True)
+        content.add_css_class("content")
         content.append(pages)
-        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, hexpand=True)
+        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, hexpand=True)
         main.append(Gtk.WindowHandle(child=bar))
         main.append(content)
-        box = Gtk.Box(spacing=14, margin_top=14, margin_bottom=14, margin_start=14, margin_end=14)
-        box.append(self.side)
+
+        name = Gtk.Label(label="REA Link", xalign=0, margin_start=4)
+        name.add_css_class("dim")
+        sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
+                          margin_top=10, margin_bottom=12, margin_start=12, margin_end=12)
+        sidebar.append(Gtk.WindowHandle(child=name))
+        self.side.set_vexpand(True)
+        sidebar.append(self.side)
+        box = Gtk.Box()
+        box.append(sidebar)
         box.append(main)
         return box
 

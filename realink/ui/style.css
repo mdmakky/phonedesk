@@ -1,27 +1,38 @@
 /* light glass by default, graphite under window.dark */
 window.rl { background: linear-gradient(135deg, #e8eef9, #f3ecf7 55%, #e9f3f4); color: #1d1d1f; }
-window.rl.dark { background: #141416; color: #f5f5f7; }
-.rl .card { background: alpha(white, .72); border: 1px solid alpha(black, .07); border-radius: 16px;
-  box-shadow: 0 4px 18px alpha(black, .05); }
-.rl.dark .card { background: #1f1f22; border-color: alpha(white, .08); }
+window.rl.dark { background: #1c1c1e; color: #f5f5f7; }
+.rl .card { background: none; border-bottom: 1px solid alpha(black, .08); }
+.rl.dark .card { border-bottom-color: alpha(white, .08); }
+.rl .content { background: alpha(white, .65); border-top: 1px solid alpha(black, .07);
+  border-left: 1px solid alpha(black, .07); border-top-left-radius: 10px; }
+.rl.dark .content { background: #272729; border-color: alpha(white, .06); }
 .rl .dim { color: #6e6e73; font-size: .9em; }
 .rl.dark .dim { color: #98989d; }
 .rl .device { font-size: 1.3em; font-weight: 700; letter-spacing: -.02em; }
 .rl .phone-art { min-width: 52px; min-height: 96px; border-radius: 12px; border: 2px solid #222;
   background: linear-gradient(160deg, #5e8bff, #b46bff 60%, #ff8fa3); }
 .rl .online { color: #30d158; }
-.rl button.quick { border-radius: 14px; padding: 10px 0; background: alpha(white, .72);
-  border: 1px solid alpha(black, .07); box-shadow: none; font-weight: 400; font-size: .85em; }
-.rl.dark button.quick { background: #1f1f22; border-color: alpha(white, .08); }
-.rl button.quick:hover { background: alpha(#0071e3, .12); }
+.rl button.quick { border-radius: 6px; min-height: 34px; padding: 0; background: alpha(black, .07); box-shadow: none; }
+.rl.dark button.quick { background: alpha(white, .09); }
+.rl button.quick:hover { background: alpha(#e5645a, .35); }
+.rl button.link-action { background: none; box-shadow: none; color: #e5645a; padding: 2px 8px; font-weight: 500; }
+.rl.dark button.link-action { color: #ff8a80; }
+.rl .page-title { font-size: 1.5em; font-weight: 700; }
+.rl button.key { background: alpha(black, .05); box-shadow: none; border-radius: 4px; }
+.rl.dark button.key { background: #1f1f21; }
+.rl button.key:hover { background: alpha(#e5645a, .3); }
+.rl .digit { font-size: 1.5em; font-weight: 400; }
+.rl .letters { font-size: .65em; letter-spacing: .1em; opacity: .6; }
+.rl button.call { min-width: 48px; min-height: 48px; border-radius: 99px; background: #2fb457; color: white; }
+.rl button.call:disabled { background: alpha(gray, .3); }
 .rl list { background: none; }
-.rl list > row { background: alpha(black, .045); border-radius: 12px; margin-bottom: 6px; border: none; }
+.rl list > row { background: alpha(black, .045); border-radius: 8px; margin-bottom: 8px; border: none; }
 .rl.dark list > row { background: alpha(white, .06); }
 .rl button.tab { background: none; box-shadow: none; border-radius: 0; padding: 8px 2px;
   border-bottom: 2px solid transparent; color: #6e6e73; font-weight: 500; }
-.rl button.tab:checked { color: #1d1d1f; border-bottom-color: #0071e3; }
+.rl button.tab:checked { color: #1d1d1f; border-bottom-color: #e5645a; }
 .rl.dark button.tab { color: #98989d; }
-.rl.dark button.tab:checked { color: #f5f5f7; border-bottom-color: #0a84ff; }
+.rl.dark button.tab:checked { color: #f5f5f7; border-bottom-color: #ff8a80; }
 .rl gridview { background: none; }
 .rl gridview > child { padding: 4px; border-radius: 12px; }
 .rl gridview picture { border-radius: 10px; }
