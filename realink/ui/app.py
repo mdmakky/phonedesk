@@ -1,15 +1,18 @@
+import time
 from pathlib import Path
 
 from gi.repository import Gdk, Gio, GLib
 
-from .. import autostart
+from .. import settings
 from ..engine.bus import Bus, EngineError
 from ..engine.calls import SERVICE as TELEPHONY, Calls
 from ..engine.devices import Devices
 from ..engine.phonebook import name_lookup
 from ..engine.features import Features
+from ..engine.messages import Messages, is_new_sms
 from ..engine.notifications import Notifications
 from .apps_page import AppsPage
+from . import settings_dialog
 from .calls_page import CallsPage
 from .messages_page import MessagesPage
 from .onboarding import Onboarding
@@ -25,6 +28,8 @@ class App(Adw.Application):
     def __init__(self, background=False):
         super().__init__(application_id="io.github.realink")
         self.start_hidden, self.name_of = background, lambda number: number
+        self.started_ms, self.alerted = int(time.time() * 1000), set()
+        self.settings, self.accent_css = settings.load(), None
         self.window = self.bus = self.devices = self.device = None
         self.watched, self.pending = set(), False
 
@@ -78,6 +83,7 @@ class App(Adw.Application):
         self.window = Adw.ApplicationWindow(application=self, title="REA Link",
                                             default_width=1000, default_height=680)
         self._style()
+        self._apply_settings(self.settings)
         self.toasts = Adw.ToastOverlay()
         self.stack = Gtk.Stack()
         self.stack.add_named(Adw.StatusPage(title="Not available", description=NO_ENGINE,
@@ -177,10 +183,10 @@ class App(Adw.Application):
             item.add_css_class("flat")
             item.connect("clicked", lambda _b, a=action: (popover.popdown(), a()))
             choices.append(item)
-        login = Gtk.CheckButton(label="Start at login", active=autostart.enabled(), margin_start=10,
-                                margin_top=6, margin_bottom=6)
-        login.connect("toggled", lambda c: self._set_autostart(c.get_active()))
-        choices.append(login)
+        options = Gtk.Button(child=Gtk.Label(label="Settings", xalign=0))
+        options.add_css_class("flat")
+        options.connect("clicked", lambda _b: (popover.popdown(), self._settings()))
+        choices.append(options)
         close = Gtk.Button(child=Gtk.Label(label="Quit REA Link", xalign=0))
         close.add_css_class("flat")
         close.connect("clicked", lambda _b: self.quit())
@@ -219,11 +225,39 @@ class App(Adw.Application):
         box.append(body)
         return box
 
-    def _set_autostart(self, on):
-        try:
-            autostart.set_enabled(on)
-        except OSError as e:
-            self.toast(f"Could not change start at login: {e}")
+    def _settings(self):
+        name = self.device.name if self.device else None
+        settings_dialog.present(self.window, name, self._apply_settings, self._unpair, self.toast)
+
+    def _apply_settings(self, values):
+        self.settings = values
+        colour = settings.ACCENTS[values["accent"]]
+        display = self.window.get_display()
+        if self.accent_css:
+            Gtk.StyleContext.remove_provider_for_display(display, self.accent_css)
+            self.accent_css = None
+        if colour:  # "system" leaves the desktop's own accent in place
+            self.accent_css = Gtk.CssProvider()
+            self.accent_css.load_from_string(
+                f"@define-color accent_bg_color {colour}; @define-color accent_color {colour};"
+                f"@define-color accent_fg_color #ffffff;")
+            Gtk.StyleContext.add_provider_for_display(
+                display, self.accent_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
+
+    def _unpair(self):
+        if self.device:
+            self.guard(self.devices.unpair, self.device.id)
+            self.queue_refresh()
+
+    def _sms(self, message):
+        if not is_new_sms(message, self.started_ms, self.alerted):
+            return
+        if not self.settings["sms_alerts"] or self.window.is_active():
+            return
+        note = Gio.Notification.new(", ".join(map(self.name_of, message.numbers)) or "New message")
+        note.set_body(" ".join(message.body.split())[:200] or "Attachment")
+        note.set_default_action("app.show")
+        self.send_notification(f"sms-{message.thread}", note)
 
     def _mirror(self):
         if self.apps.serial:
@@ -291,6 +325,7 @@ class App(Adw.Application):
         features.on_change(self.queue_refresh)
         features.on_file_received(lambda url: self.toast(f"Received {Gio.File.new_for_uri(url).get_basename()}"))
         Notifications(self.bus, device_id).on_change(self.queue_refresh)
+        Messages(self.bus, device_id).on_message(self._sms)
         self.guard(features.request_players)
 
     def _send(self, files):

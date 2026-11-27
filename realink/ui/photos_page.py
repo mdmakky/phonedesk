@@ -6,6 +6,7 @@ from gi.repository import Gdk, GdkPixbuf, Gio, GLib
 
 from ..engine.bus import EngineError
 from ..engine.photos import mount, recent
+from ..engine.thumbs import CACHE, cache_path, prune
 from .widgets import Gtk
 
 
@@ -16,6 +17,7 @@ class PhotosPage(Gtk.Box):
         self.toast, self.bus, self.device_id, self.roots = toast, None, None, []
         self.attempted = False
         self.pool = ThreadPoolExecutor(max_workers=2)
+        self.pool.submit(prune)
         title = Gtk.Label(label="Photos", xalign=0)
         title.add_css_class("page-title")
         self.status = Gtk.Label(wrap=True, xalign=0)
@@ -99,9 +101,20 @@ class PhotosPage(Gtk.Box):
         picture.target = file.get_path()
 
         def work(path):
+            cached = cache_path(path)
             try:
-                thumb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 320, 320, True)
-                texture = Gdk.Texture.new_for_pixbuf(thumb.apply_embedded_orientation())
+                if cached and cached.is_file():
+                    texture = Gdk.Texture.new_from_filename(str(cached))
+                else:
+                    thumb = GdkPixbuf.Pixbuf.new_from_file_at_scale(path, 320, 320, True)
+                    thumb = thumb.apply_embedded_orientation()
+                    texture = Gdk.Texture.new_for_pixbuf(thumb)
+                    if cached:
+                        try:
+                            CACHE.mkdir(parents=True, exist_ok=True)
+                            thumb.savev(str(cached), "png", [], [])
+                        except (OSError, GLib.Error):
+                            pass  # the cache is only a speed-up
             except GLib.Error:
                 return  # unreadable format stays blank, still opens on click
             GLib.idle_add(lambda: picture.target == path and picture.set_paintable(texture) and False)

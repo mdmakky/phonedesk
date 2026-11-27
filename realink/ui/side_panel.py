@@ -21,10 +21,13 @@ class SidePanel(Gtk.Box):
 
         self.name = label("device")
         self.link_icon = Gtk.Image(icon_name="network-wireless-symbolic")
+        self.signal_icon = Gtk.Image(visible=False)
+        self.signal_kind = Gtk.Label(visible=False)
+        self.signal_kind.add_css_class("dim")
         self.battery_icon = Gtk.Image()
         self.battery = Gtk.Label()
         stats = Gtk.Box(spacing=5)
-        for w in (self.link_icon, self.battery_icon, self.battery):
+        for w in (self.link_icon, self.signal_icon, self.signal_kind, self.battery_icon, self.battery):
             stats.append(w)
         self.dot = Gtk.Box(valign=Gtk.Align.CENTER)
         self.dot.add_css_class("dot")
@@ -108,6 +111,13 @@ class SidePanel(Gtk.Box):
             self.warning.set_visible(False)
             self._message("Phone not reachable", "Check both are on the same Wi-Fi.")
             return
+        signal = self.features.signal()
+        self.signal_icon.set_visible(signal is not None)
+        self.signal_kind.set_visible(signal is not None)
+        if signal:
+            level = ("none", "weak", "ok", "good", "excellent")[signal[0]]
+            self.signal_icon.set_from_icon_name(f"network-cellular-signal-{level}-symbolic")
+            self.signal_kind.set_label(signal[1])
         battery = self.features.battery()
         self.battery_icon.set_visible(battery is not None)
         self.battery.set_label("")
