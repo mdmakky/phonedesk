@@ -22,6 +22,7 @@ class MessagesPage(Gtk.Box):
 
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, width_request=280,
                        margin_top=18, margin_bottom=12, margin_start=16, margin_end=12)
+        left.set_hexpand(False)
         title = Gtk.Label(label="Messages", xalign=0, hexpand=True)
         title.add_css_class("page-title")
         header = Gtk.Box()

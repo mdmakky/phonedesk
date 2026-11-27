@@ -43,6 +43,7 @@ class CallsPage(Gtk.Box):
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=250,
                         margin_top=18, margin_bottom=12, margin_start=22, margin_end=22)
+        right.set_hexpand(False)
         self.search = Gtk.SearchEntry(placeholder_text="Search your contacts")
         self.search.connect("search-changed", lambda _e: self._search())
         self.matches = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START)
