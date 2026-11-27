@@ -13,9 +13,10 @@ class PhotosPage(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8,
                          margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
         self.toast, self.bus, self.device_id, self.roots = toast, None, None, []
+        self.attempted = False
         self.pool = ThreadPoolExecutor(max_workers=2)
         bar = Gtk.Box(spacing=6)
-        self.load = Gtk.Button(label="Load recent photos")
+        self.load = Gtk.Button(label="Refresh")
         self.load.connect("clicked", lambda _b: self._start())
         self.browse = Gtk.Button(label="Browse phone files", sensitive=False)
         self.browse.connect("clicked", lambda _b: self._open(Gio.File.new_for_path(self.roots[0])))
@@ -38,13 +39,20 @@ class PhotosPage(Gtk.Box):
             self.bus, self.device_id, self.roots = bus, device_id, []
             self.store.remove_all()
             self.browse.set_sensitive(False)
+            self.attempted = False
             self.status.set_label("")
+
+    def load_once(self):
+        # first load is automatic, the button reloads or retries
+        if not self.attempted:
+            self._start()
 
     def _open(self, file):
         Gtk.FileLauncher(file=file).launch(self.get_root(), None, None)
 
     def _start(self):
         bus, device_id = self.bus, self.device_id
+        self.attempted = True
         self.load.set_sensitive(False)
         self.status.set_label("Connecting to phone storage…")
 

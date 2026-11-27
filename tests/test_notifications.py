@@ -40,3 +40,9 @@ class NotificationsTest(unittest.TestCase):
         notes.reply("1", "ok")
         notes.dismiss("1")
         self.assertEqual(bus.calls, [(f"{BASE}/1", "sendReply", ("ok",)), (f"{BASE}/1", "dismiss", ())])
+
+    def test_clear_dismisses_only_dismissable(self):
+        bus = fake_notes({"1": ("a", "t", "x"), "2": ("b", "t", "x")})
+        bus.props[(f"{BASE}/2", NOTE, "dismissable")] = False
+        Notifications(bus, "c").clear()
+        self.assertEqual([c[0] for c in bus.calls if c[1] == "dismiss"], [f"{BASE}/1"])
