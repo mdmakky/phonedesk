@@ -34,6 +34,15 @@ class Features:
         except EngineError:
             return None
 
+    def signal(self):
+        """(bars 0-4, network type) or None."""
+        try:
+            bars = self._get("connectivity_report", "cellularNetworkStrength")
+            kind = self._get("connectivity_report", "cellularNetworkType")
+        except EngineError:
+            return None
+        return (min(bars, 4), kind) if bars >= 0 else None
+
     def ring(self):
         self._call("findmyphone", "ring")
 
