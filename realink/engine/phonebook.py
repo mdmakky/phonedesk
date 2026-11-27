@@ -96,3 +96,14 @@ def _pull(bus, session, book):
     finally:
         if os.path.exists(target):
             os.remove(target)
+
+
+def name_lookup(contacts):
+    """Return number -> contact name, falling back to the number itself."""
+    def key(number):
+        digits = re.sub(r"\D", "", number)
+        # long numbers match on the tail so +880... and 0... agree
+        return digits[-10:] if len(digits) >= 7 else number
+
+    names = {key(n): c.name for c in contacts if c.name for n in c.numbers}
+    return lambda number: names.get(key(number), number)

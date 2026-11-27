@@ -13,11 +13,12 @@ KEYS = (("1", ""), ("2", "ABC"), ("3", "DEF"), ("4", "GHI"), ("5", "JKL"), ("6",
 
 
 class CallsPage(Gtk.Box):
-    def __init__(self, calls, guard, on_incoming):
+    def __init__(self, calls, guard, on_incoming, on_contacts=lambda _c: None):
         super().__init__()
         self.calls, self.guard, self.on_incoming = calls, guard, on_incoming
         self.shown = None
         self.contacts, self.loading, self.stale = [], False, False
+        self.on_contacts, self.fetched = on_contacts, False
         self.connect("map", lambda _w: self.load())  # fresh history each time the tab opens
 
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, hexpand=True,
@@ -113,7 +114,7 @@ class CallsPage(Gtk.Box):
         if self.loading:
             self.stale = True  # fetch again when the running one finishes
             return
-        self.loading = True
+        self.loading = self.fetched = True
         self.note.set_label("Loading history and contacts…")
 
         def work():
@@ -135,6 +136,7 @@ class CallsPage(Gtk.Box):
                                 "sharing for this computer in Bluetooth settings.")
             return
         self.contacts = sorted(contacts, key=lambda c: c.name.lower())
+        self.on_contacts(self.contacts)
         self.note.set_label("" if history else "The phone shared no call history.")
         clear(self.history)
         for e in sorted(history, key=lambda e: e.when.timestamp() if e.when else 0, reverse=True):
@@ -162,6 +164,8 @@ class CallsPage(Gtk.Box):
         self.status.set_visible(bool(self.status.get_label()))
         if current == self.shown:
             return
+        if available and not self.fetched:
+            self.load()  # once at start, so other pages can show names
         if call_ended(self.shown, current):
             # the phone needs a moment to write the call into its log
             GLib.timeout_add_seconds(3, lambda: self.load() and False)
