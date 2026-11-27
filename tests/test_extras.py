@@ -67,10 +67,10 @@ class SettingsTest(unittest.TestCase):
     def test_round_trip_and_bad_file(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d, "x", "settings.json")
-            self.assertEqual(settings.load(path), {"accent": "system", "sms_alerts": True, "theme": "system"})
+            self.assertEqual(settings.load(path), settings.DEFAULTS)
             settings.save({"accent": "coral", "sms_alerts": False, "theme": "dark"}, path)
             self.assertEqual(settings.load(path)["accent"], "coral")
             self.assertEqual(settings.load(path)["theme"], "dark")
             for bad in ("{oops", "[1]", '{"accent": "}evil{", "sms_alerts": 3, "theme": "neon"}'):
                 path.write_text(bad)
-                self.assertEqual(settings.load(path), {"accent": "system", "sms_alerts": True, "theme": "system"})
+                self.assertEqual(settings.load(path), settings.DEFAULTS)

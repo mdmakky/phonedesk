@@ -1,10 +1,11 @@
 import json
 import os
+import time
 from pathlib import Path
 
 ACCENTS = {"system": None, "coral": "#e5645a", "blue": "#0071e3", "green": "#2e8b57"}
 THEMES = ("system", "light", "dark")
-DEFAULTS = {"accent": "system", "sms_alerts": True, "theme": "system"}
+DEFAULTS = {"accent": "system", "sms_alerts": True, "theme": "system", "muted": {}, "favourites": []}
 
 
 def _path():
@@ -12,11 +13,18 @@ def _path():
 
 
 def load(path=None):
-    values = dict(DEFAULTS)
+    values = {**DEFAULTS, "muted": {}, "favourites": []}
     try:
         stored = json.loads((path or _path()).read_text())
         if stored.get("accent") in ACCENTS:
             values["accent"] = stored["accent"]
+        muted = stored.get("muted")
+        if isinstance(muted, dict):  # app name -> unix time the mute ends
+            values["muted"] = {k: v for k, v in muted.items()
+                               if isinstance(k, str) and isinstance(v, (int, float)) and v > time.time()}
+        favourites = stored.get("favourites")
+        if isinstance(favourites, list):
+            values["favourites"] = [p for p in favourites if isinstance(p, str)]
         if stored.get("theme") in THEMES:
             values["theme"] = stored["theme"]
         if isinstance(stored.get("sms_alerts"), bool):

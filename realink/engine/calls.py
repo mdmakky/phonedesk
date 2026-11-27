@@ -54,6 +54,24 @@ class Calls:
             raise EngineError(NO_PHONE)
         self.bus.call(gateways[0], AG, "Dial", "(s)", (number,))
 
+    def send_tones(self, digits):
+        if not re.fullmatch(r"[0-9*#]+", digits):
+            raise ValueError(digits)
+        self.bus.call(self._first(), AG, "SendTones", "(s)", (digits,))
+
+    def hold(self):
+        """Hold the active call and pick up a waiting one, or resume a held one."""
+        self.bus.call(self._first(), AG, "HoldAndAnswer")
+
+    def swap(self):
+        self.bus.call(self._first(), AG, "SwapCalls")
+
+    def _first(self):
+        gateways = self._gateways()
+        if not gateways:
+            raise EngineError(NO_PHONE)
+        return gateways[0]
+
     def answer(self, call_path):
         self.bus.call(call_path, CALL, "Answer")
 

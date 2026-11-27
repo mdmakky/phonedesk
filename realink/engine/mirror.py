@@ -20,6 +20,26 @@ class App:
     package: str
 
 
+def recent_packages(text, skip=()):
+    """Packages from `dumpsys activity recents`, newest first."""
+    found = []
+    for package in re.findall(r"realActivity=([\w.]+)/", text):
+        if package not in found and package not in skip:
+            found.append(package)
+    return found
+
+
+def launcher_entry(app, scrcpy, serial):
+    """A desktop launcher that opens one phone app in its own window."""
+    if not re.fullmatch(PACKAGE, app.package):
+        raise ValueError(app.package)
+    name = " ".join(app.name.split())
+    return ("[Desktop Entry]\nType=Application\n"
+            f"Name={name}\nComment=Phone app through REA Link\n"
+            f'Exec="{scrcpy}" --serial={serial} --new-display --start-app={app.package}\n'
+            "Icon=phone-symbolic\nTerminal=false\nCategories=Utility;\n")
+
+
 def parse_apps(text):
     found = re.findall(r"^\s*[-*]\s+(.+?)\s+([A-Za-z]\w*(?:\.\w+)+)\s*$", text, re.M)
     return sorted((App(*pair) for pair in found), key=lambda a: a.name.lower())
@@ -84,6 +104,40 @@ class Mirror:
             finally:
                 self._output([*adb, "shell", f"rm -rf {ON_PHONE}"])
         return {p: cache / f"{p}.png" for p in packages if (cache / f"{p}.png").is_file()}
+
+    def _shell(self, serial, *args):
+        return self._output([self.adb, "-s", serial, "shell", *args])
+
+    def dnd(self, serial):
+        return self._shell(serial, "settings", "get", "global", "zen_mode").strip() not in ("0", "")
+
+    def set_dnd(self, serial, on):
+        self._shell(serial, "cmd", "notification", "set_dnd", "on" if on else "off")
+
+    def ringer(self, serial, jar=ICON_JAR):
+        """0 silent, 1 vibrate, 2 normal; None if unknown."""
+        found = re.search(r"ringer=(\d)", self._helper(serial, jar, "--ringer"))
+        return int(found.group(1)) if found else None
+
+    def set_ringer(self, serial, mode, jar=ICON_JAR):
+        if mode not in (0, 1, 2):
+            raise ValueError(mode)
+        self._helper(serial, jar, f"--ringer {mode}")
+
+    def _helper(self, serial, jar, arguments):
+        if not jar.is_file():
+            raise EngineError("Run realink/android/build.sh first")
+        adb = [self.adb, "-s", serial]
+        try:
+            self._output([*adb, "push", str(jar), f"{ON_PHONE}/icons.jar"])
+            return self._output([*adb, "shell", f"CLASSPATH={ON_PHONE}/icons.jar app_process / Icons {arguments}"])
+        finally:
+            self._output([*adb, "shell", f"rm -rf {ON_PHONE}"])
+
+    def recent(self, serial):
+        return recent_packages(self._shell(serial, "dumpsys", "activity", "recents"),
+                               {"com.sec.android.app.launcher", "com.google.android.apps.nexuslauncher",
+                                "com.android.launcher3"})
 
     def has_notification_access(self, serial):
         listeners = self._output([self.adb, "-s", serial, "shell", "settings", "get", "secure",
