@@ -32,7 +32,7 @@ class FixedColumnTest(unittest.TestCase):
         from realink.ui.messages_page import MessagesPage
         from realink.ui.side_panel import SidePanel
         none = lambda *_: None
-        columns = {"side panel": SidePanel(none, none, none),
+        columns = {"side panel": SidePanel(none, none, none, none),
                    "message list": MessagesPage(none).get_first_child(),
                    "dial pad": CallsPage(None, none, none).get_last_child()}
         for name, widget in columns.items():

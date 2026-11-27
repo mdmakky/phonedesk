@@ -4,7 +4,7 @@ from .widgets import Gtk, button, clear, label, row
 
 
 class SidePanel(Gtk.Box):
-    def __init__(self, guard, send_files, reload_all):
+    def __init__(self, guard, send_files, reload_all, mirror_screen):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=14, width_request=288)
         self.set_hexpand(False)  # children expand inside the column, the column itself stays fixed
         self.guard = guard  # runs an action, turning EngineError into a toast
@@ -41,8 +41,7 @@ class SidePanel(Gtk.Box):
         self.play = self._quick("Play or pause phone media", "audio-x-generic-symbolic",
                                 lambda: self.guard(self.features.media_action, "PlayPause"))
         self._quick("Send files to phone", "document-send-symbolic", send_files)
-        screen = self._quick("Screen mirroring comes in a later version", "phone-symbolic", lambda: None)
-        screen.set_sensitive(False)
+        self._quick("Mirror phone screen", "video-display-symbolic", mirror_screen)
 
         self.track = Gtk.Label(xalign=0, hexpand=True, ellipsize=3)
         self.media = Gtk.Box(spacing=2)
