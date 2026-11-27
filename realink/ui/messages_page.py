@@ -12,9 +12,10 @@ def stamp(milliseconds):
 
 
 class MessagesPage(Gtk.Box):
-    def __init__(self, guard, on_unread=lambda _n: None):
+    def __init__(self, guard, on_unread=lambda _n: None, on_call=lambda _number: None):
         super().__init__()
-        self.guard, self.on_unread = guard, on_unread
+        self.guard, self.on_unread, self.on_call = guard, on_unread, on_call
+        self.attached = []
         self.messages, self.device_id, self.current = None, None, None
         self.latest, self.threads = {}, {}  # thread -> newest Message, thread -> {uid: Message}
         self.name_of = lambda number: number
@@ -50,13 +51,24 @@ class MessagesPage(Gtk.Box):
         self.bubbles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.END)
         self.scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER,
                                          child=self.bubbles)
-        self.entry = Gtk.Entry(placeholder_text="Send a message", hexpand=True)
+        self.entry = Gtk.Entry(placeholder_text="Send a message", hexpand=True, show_emoji_icon=True)
         self.entry.update_property([Gtk.AccessibleProperty.LABEL], ["Message text"])
         self.entry.connect("activate", lambda _e: self._send())
         compose = Gtk.Box(spacing=8)
+        compose.append(button("mail-attachment-symbolic", "Attach a picture", self._attach))
         compose.append(self.entry)
         compose.append(button("document-send-symbolic", "Send SMS", self._send))
-        for w in (self.heading, self.number, self.scroll, compose):
+        self.attachment_line = Gtk.Box(spacing=6, visible=False)
+        self.attachment_name = Gtk.Label(xalign=0, ellipsize=3, hexpand=True)
+        self.attachment_line.append(Gtk.Image(icon_name="image-x-generic-symbolic"))
+        self.attachment_line.append(self.attachment_name)
+        self.attachment_line.append(button("window-close-symbolic", "Remove picture", lambda: self._set_attached([])))
+        header = Gtk.Box()
+        self.heading.set_hexpand(True)
+        header.append(self.heading)
+        self.call_button = button("call-start-symbolic", "Call", self._call)
+        header.append(self.call_button)
+        for w in (header, self.number, self.scroll, self.attachment_line, compose):
             right.append(w)
         self.thread_view = right
 
@@ -150,6 +162,7 @@ class MessagesPage(Gtk.Box):
             self.bubbles.remove(child)
         newest = self.latest.get(self.current)
         self.heading.set_label(self._title(newest) if newest else "New message")
+        self.call_button.set_visible(bool(newest and len(newest.numbers) == 1))
         for message in sorted(self.threads.get(self.current, {}).values(), key=lambda m: m.date):
             # phone text: plain labels, never markup
             body = Gtk.Label(label=message.body, wrap=True, wrap_mode=2, xalign=0, selectable=True,
@@ -204,10 +217,37 @@ class MessagesPage(Gtk.Box):
             self.guard(self._deliver)
 
     def _deliver(self):
-        text = self.entry.get_text()
+        text, files = self.entry.get_text(), list(self.attached)
         if self.current is None:
-            sent = self.messages.send(self.number.get_text(), text)
+            sent = self.messages.send(self.number.get_text(), text, files)
         else:
-            sent = self.messages.reply(self.current, text)
-        if sent:  # on failure the typed text stays
+            sent = self.messages.reply(self.current, text, files)
+        if sent:  # on failure the typed text and picture stay
             self.entry.set_text("")
+            self._set_attached([])
+
+    def _set_attached(self, paths):
+        self.attached = paths
+        self.attachment_line.set_visible(bool(paths))
+        self.attachment_name.set_label(", ".join(Gio.File.new_for_path(p).get_basename() for p in paths))
+
+    def _attach(self):
+        images = Gtk.FileFilter(name="Pictures")
+        images.add_mime_type("image/*")
+        filters = Gio.ListStore(item_type=Gtk.FileFilter)
+        filters.append(images)
+
+        def done(dialog, result):
+            try:
+                path = dialog.open_finish(result).get_path()
+            except GLib.Error:
+                return  # dismissed
+            if path:
+                self._set_attached([path])
+
+        Gtk.FileDialog(filters=filters).open(self.get_root(), None, done)
+
+    def _call(self):
+        newest = self.latest.get(self.current)
+        if newest and len(newest.numbers) == 1:
+            self.on_call(newest.numbers[0])
