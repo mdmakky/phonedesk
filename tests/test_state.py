@@ -2,7 +2,8 @@ import unittest
 
 from realink.engine.bus import EngineError
 from realink.engine.devices import Device
-from realink.ui.state import view_state
+from realink.engine.calls import Call
+from realink.ui.state import call_ended, view_state
 
 
 class Stub:
@@ -28,3 +29,13 @@ class ViewStateTest(unittest.TestCase):
         self.assertEqual(view_state(Stub([new])), ("setup", None))
         self.assertEqual(view_state(Stub([gone])), ("offline", gone))
         self.assertEqual(view_state(Stub([gone, here])), ("ready", here))
+
+
+class CallEndedTest(unittest.TestCase):
+    def test_history_reloads_only_when_a_call_goes_away(self):
+        one, two = Call("/c1", "1", "dialing"), Call("/c2", "2", "waiting")
+        self.assertFalse(call_ended(None, []))
+        self.assertFalse(call_ended([], [one]))
+        self.assertFalse(call_ended([one], [Call("/c1", "1", "active")]))
+        self.assertTrue(call_ended([one], []))
+        self.assertTrue(call_ended([one, two], [two]))
