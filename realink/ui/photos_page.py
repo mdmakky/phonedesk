@@ -1,5 +1,6 @@
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib
 
@@ -11,28 +12,36 @@ from .widgets import Gtk
 class PhotosPage(Gtk.Box):
     def __init__(self, toast):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8,
-                         margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
+                         margin_top=22, margin_start=26, margin_end=14)
         self.toast, self.bus, self.device_id, self.roots = toast, None, None, []
         self.attempted = False
         self.pool = ThreadPoolExecutor(max_workers=2)
-        bar = Gtk.Box(spacing=6)
+        title = Gtk.Label(label="Photos", xalign=0)
+        title.add_css_class("page-title")
+        self.status = Gtk.Label(wrap=True, xalign=0)
+        self.status.add_css_class("dim")
         self.load = Gtk.Button(label="Refresh")
-        self.load.connect("clicked", lambda _b: self._start())
+        self.load.connect("clicked", lambda _b: self.reload())
         self.browse = Gtk.Button(label="Browse phone files", sensitive=False)
         self.browse.connect("clicked", lambda _b: self._open(Gio.File.new_for_path(self.roots[0])))
-        self.status = Gtk.Label(wrap=True, xalign=0, hexpand=True)
-        for w in (self.load, self.browse, self.status):
-            bar.append(w)
+        bar = Gtk.Box(spacing=8)
+        bar.append(self.status)
+        for link in (self.load, self.browse):
+            link.add_css_class("link-action")
+            bar.append(link)
         self.store = Gio.ListStore(item_type=Gio.File)
         factory = Gtk.SignalListItemFactory()
         factory.connect("setup", lambda _f, item: item.set_child(
-            Gtk.Picture(width_request=160, height_request=160, content_fit=Gtk.ContentFit.COVER)))
+            Gtk.Picture(width_request=148, height_request=148, content_fit=Gtk.ContentFit.COVER,
+                        can_shrink=True)))
         factory.connect("bind", self._bind)
         grid = Gtk.GridView(model=Gtk.NoSelection(model=self.store), factory=factory,
-                            single_click_activate=True, max_columns=8)
+                            single_click_activate=True, max_columns=8, min_columns=2)
         grid.connect("activate", lambda _g, i: self._open(self.store.get_item(i)))
+        self.append(title)
         self.append(bar)
-        self.append(Gtk.ScrolledWindow(vexpand=True, child=grid))
+        self.append(Gtk.ScrolledWindow(vexpand=True, child=grid,
+                                       hscrollbar_policy=Gtk.PolicyType.NEVER))
 
     def set_device(self, bus, device_id):
         if device_id != self.device_id:
@@ -41,6 +50,10 @@ class PhotosPage(Gtk.Box):
             self.browse.set_sensitive(False)
             self.attempted = False
             self.status.set_label("")
+
+    def reload(self):
+        if self.bus and self.load.get_sensitive():
+            self._start()
 
     def load_once(self):
         # first load is automatic, the button reloads or retries
@@ -76,7 +89,8 @@ class PhotosPage(Gtk.Box):
         if error:
             self.status.set_label(f"{error}. Allow file access for KDE Connect on the phone.")
         else:
-            self.status.set_label("" if photos else "No photos found.")
+            now = datetime.now().strftime("%d-%m-%Y at %H:%M")
+            self.status.set_label(f"Last updated on {now}" if photos else "No photos found.")
 
     def _bind(self, _factory, item):
         picture, file = item.get_child(), item.get_item()

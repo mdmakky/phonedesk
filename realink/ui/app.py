@@ -84,11 +84,13 @@ class App(Adw.Application):
 
     def _main_view(self):
         # shortcut: fixed two columns, add a collapsing layout if narrow screens matter
-        self.side = SidePanel(self.guard, self._choose)
+        self.side = SidePanel(self.guard, self._choose, self._reload)
         self.photos = PhotosPage(self.toast)
-        self.messages = MessagesPage(self.guard)
+        self.badge = Gtk.Label(halign=Gtk.Align.END, valign=Gtk.Align.START, visible=False)
+        self.badge.add_css_class("badge")
+        self.messages = MessagesPage(self.guard, self._unread)
         pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, vexpand=True, hexpand=True)
-        tabs = Gtk.Box(spacing=26, hexpand=True, margin_start=14)
+        tabs = Gtk.Box(spacing=8, hexpand=True, margin_start=8)
         self.tabs = {}
         try:
             calls = CallsPage(Calls(Bus(TELEPHONY)), self.guard,
@@ -102,41 +104,87 @@ class App(Adw.Application):
                 ("Photos", "image-x-generic-symbolic", self.photos), ("Apps", "view-app-grid-symbolic", None)):
             child = child or Adw.StatusPage(title=name, icon_name=icon, description="Coming in a later version")
             pages.add_named(child, name)
-            tab = Gtk.ToggleButton(child=Adw.ButtonContent(icon_name=icon, label=name))
+            icon_widget = Gtk.Overlay(child=Gtk.Image(icon_name=icon, margin_end=9, margin_top=5,
+                                                      margin_start=1, margin_bottom=1))
+            if name == "Messages":
+                icon_widget.add_overlay(self.badge)
+            line = Gtk.Box(spacing=6)
+            line.append(icon_widget)
+            line.append(Gtk.Label(label=name))
+            mark = Gtk.Box(halign=Gtk.Align.CENTER)
+            mark.add_css_class("tab-mark")
+            face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            face.append(line)
+            face.append(mark)
+            tab = Gtk.ToggleButton(child=face)
             tab.add_css_class("tab")
             tab.connect("toggled", lambda t, n=name: t.get_active() and pages.set_visible_child_name(n))
             tabs.append(tab)
             if self.tabs:
                 tab.set_group(self.tabs["Calls"])
             self.tabs[name] = tab
-        self.tabs["Photos"].set_active(True)
+        self.tabs["Calls"].set_active(True)
         if calls:
             # shortcut: polls the call list, use ObjectManager signals if the delay is noticed
             GLib.timeout_add_seconds(2, lambda: calls.refresh() or True)
             calls.refresh()
 
-        bar = Gtk.Box(spacing=6, margin_top=6, margin_end=8)
+        menu = Gtk.MenuButton(icon_name="view-more-symbolic", tooltip_text="More")
+        menu.add_css_class("flat")
+        choices = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        popover = Gtk.Popover(child=choices)
+        for text, action in (("Send clipboard text to phone", self._clipboard),
+                             ("Send files to phone", self._choose), ("Refresh", self._reload)):
+            item = Gtk.Button(child=Gtk.Label(label=text, xalign=0))
+            item.add_css_class("flat")
+            item.connect("clicked", lambda _b, a=action: (popover.popdown(), a()))
+            choices.append(item)
+        menu.set_popover(popover)
+
+        bar = Gtk.Box(spacing=6, margin_end=10, margin_bottom=4)
         bar.append(tabs)
-        bar.append(button("edit-paste-symbolic", "Send clipboard text to phone", self._clipboard))
-        bar.append(Gtk.WindowControls(side=Gtk.PackType.END))
+        bar.append(menu)
         content = Gtk.Box(vexpand=True)
         content.add_css_class("content")
+        content.set_overflow(Gtk.Overflow.HIDDEN)
         content.append(pages)
-        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, hexpand=True)
-        main.append(Gtk.WindowHandle(child=bar))
+        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+        main.append(bar)
         main.append(content)
 
-        name = Gtk.Label(label="REA Link", xalign=0, margin_start=4)
-        name.add_css_class("dim")
-        sidebar = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10,
-                          margin_top=10, margin_bottom=12, margin_start=12, margin_end=12)
-        sidebar.append(Gtk.WindowHandle(child=name))
-        self.side.set_vexpand(True)
-        sidebar.append(self.side)
-        box = Gtk.Box()
-        box.append(sidebar)
-        box.append(main)
+        title = Gtk.Box(spacing=8, margin_start=14, hexpand=True)
+        title.append(Gtk.Image(icon_name="phone-symbolic"))
+        name = Gtk.Label(label="REA Link")
+        name.add_css_class("app-name")
+        title.append(name)
+        titlebar = Gtk.Box(margin_top=4, margin_end=6, margin_bottom=2)
+        titlebar.append(title)
+        titlebar.append(Gtk.WindowControls(side=Gtk.PackType.END))
+
+        self.side.set_margin_start(16)
+        self.side.set_margin_end(16)
+        self.side.set_margin_top(6)
+        self.side.set_margin_bottom(12)
+        body = Gtk.Box(vexpand=True)
+        body.append(self.side)
+        body.append(main)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(Gtk.WindowHandle(child=titlebar))
+        box.append(body)
         return box
+
+    def _unread(self, count):
+        self.badge.set_label(str(min(count, 99)))
+        self.badge.set_visible(count > 0)
+
+    def _reload(self):
+        self.side.shown = None
+        self.refresh()
+        if self.device and self.device.reachable:
+            self.photos.reload()
+            self.messages.load()
+            if self.calls:
+                self.calls.load()
 
     def toast(self, text):
         self.toasts.add_toast(Adw.Toast(title=GLib.markup_escape_text(text)))

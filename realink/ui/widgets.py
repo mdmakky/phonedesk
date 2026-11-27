@@ -16,6 +16,21 @@ def row(title, subtitle=""):
     return r
 
 
+def label(css, text=""):
+    w = Gtk.Label(label=text, xalign=0, wrap=True)
+    w.add_css_class(css)
+    return w
+
+
+def dated(r, text):
+    """Put a right-aligned date at the top of a list row."""
+    w = label("dim", text)
+    w.set_valign(Gtk.Align.START)
+    w.set_margin_top(10)
+    r.add_suffix(w)
+    return r
+
+
 def button(icon, tooltip, on_click):
     b = Gtk.Button(icon_name=icon, tooltip_text=tooltip, valign=Gtk.Align.CENTER)
     b.update_property([Gtk.AccessibleProperty.LABEL], [tooltip])
