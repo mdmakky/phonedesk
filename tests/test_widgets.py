@@ -23,3 +23,18 @@ class RowTest(unittest.TestCase):
         shown = label_texts(row("<b>a & b</b>", "<#> code 1 & 2"))
         self.assertIn("<b>a & b</b>", shown)
         self.assertIn("<#> code 1 & 2", shown)
+
+
+@unittest.skipUnless(HAS_DISPLAY, "needs a display")
+class FixedColumnTest(unittest.TestCase):
+    def test_side_columns_do_not_grow_with_the_window(self):
+        from realink.ui.calls_page import CallsPage
+        from realink.ui.messages_page import MessagesPage
+        from realink.ui.side_panel import SidePanel
+        none = lambda *_: None
+        columns = {"side panel": SidePanel(none, none, none),
+                   "message list": MessagesPage(none).get_first_child(),
+                   "dial pad": CallsPage(None, none, none).get_last_child()}
+        for name, widget in columns.items():
+            with self.subTest(name):
+                self.assertFalse(widget.compute_expand(Gtk.Orientation.HORIZONTAL))
