@@ -1,61 +1,58 @@
 from ..engine.features import Features
 from ..engine.notifications import Notifications
-from .widgets import Adw, Gtk, button, clear, row
-
-
-def card(*children, spacing=6):
-    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing)
-    box.add_css_class("card")
-    inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=spacing,
-                    margin_top=12, margin_bottom=12, margin_start=12, margin_end=12)
-    for child in children:
-        inner.append(child)
-    box.append(inner)
-    return box
-
-
-def label(css, text=""):
-    w = Gtk.Label(label=text, xalign=0, wrap=True)
-    w.add_css_class(css)
-    return w
+from .widgets import Gtk, button, clear, label, row
 
 
 class SidePanel(Gtk.Box):
-    def __init__(self, guard, send_files):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=290)
+    def __init__(self, guard, send_files, reload_all):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=14, width_request=288)
         self.guard = guard  # runs an action, turning EngineError into a toast
         self.features = self.notes = None
+        self.drafts, self.shown = {}, None
+
         self.name = label("device")
-        self.status = label("dim")
-        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER)
-        info.append(self.name)
-        info.append(self.status)
+        self.link_icon = Gtk.Image(icon_name="network-wireless-symbolic")
+        self.battery_icon = Gtk.Image()
+        self.battery = Gtk.Label()
+        stats = Gtk.Box(spacing=5)
+        for w in (self.link_icon, self.battery_icon, self.battery):
+            stats.append(w)
+        self.dot = Gtk.Box(valign=Gtk.Align.CENTER)
+        self.dot.add_css_class("dot")
+        self.state = Gtk.Label()
+        self.status = Gtk.Box(spacing=6, halign=Gtk.Align.START)
+        self.status.add_css_class("status")
+        for w in (self.dot, self.state, button("view-refresh-symbolic", "Refresh", reload_all)):
+            self.status.append(w)
+        info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=5, valign=Gtk.Align.CENTER)
+        for w in (self.name, stats, self.status):
+            info.append(w)
         art = Gtk.Box(valign=Gtk.Align.CENTER)
         art.add_css_class("phone-art")
-        phone = Gtk.Box(spacing=14)
+        phone = Gtk.Box(spacing=16, margin_start=4)
         phone.append(art)
         phone.append(info)
+        self.stats = stats
 
         self.actions = Gtk.Box(spacing=8, homogeneous=True)
         self.ring = self._quick("Ring phone", "audio-volume-high-symbolic",
                                 lambda: self.guard(self.features.ring))
-        self._quick("Play or pause phone media", "audio-x-generic-symbolic",
-                    lambda: self.guard(self.features.media_action, "PlayPause"))
+        self.play = self._quick("Play or pause phone media", "audio-x-generic-symbolic",
+                                lambda: self.guard(self.features.media_action, "PlayPause"))
         self._quick("Send files to phone", "document-send-symbolic", send_files)
         screen = self._quick("Screen mirroring comes in a later version", "phone-symbolic", lambda: None)
         screen.set_sensitive(False)
 
         self.track = Gtk.Label(xalign=0, hexpand=True, ellipsize=3)
-        controls = Gtk.Box(spacing=2)
-        controls.append(self.track)
+        self.media = Gtk.Box(spacing=2)
+        self.media.add_css_class("note-card")
+        self.media.append(self.track)
         for icon, tip, action in (("media-skip-backward-symbolic", "Previous", "Previous"),
-                                  ("media-playback-start-symbolic", "Play or pause", "PlayPause"),
                                   ("media-skip-forward-symbolic", "Next", "Next")):
-            controls.append(button(icon, tip, lambda a=action: self.guard(self.features.media_action, a)))
-        self.media = card(controls)
+            self.media.append(button(icon, tip, lambda a=action: self.guard(self.features.media_action, a)))
 
         header = Gtk.Box()
-        title = label("heading", "Notifications")
+        title = label("section-title", "Notifications")
         title.set_hexpand(True)
         self.clear_all = Gtk.Button(label="Clear all")
         self.clear_all.add_css_class("link-action")
@@ -63,11 +60,10 @@ class SidePanel(Gtk.Box):
         header.append(title)
         header.append(self.clear_all)
         self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START)
+        self.listbox.add_css_class("notes")
         scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, child=self.listbox)
-        notifications = card(header, scroll)
-        notifications.set_vexpand(True)
 
-        for w in (card(phone), self.actions, self.media, notifications):
+        for w in (phone, self.actions, self.media, Gtk.Separator(), header, scroll):
             self.append(w)
 
     def _quick(self, tooltip, icon, on_click):
@@ -77,27 +73,6 @@ class SidePanel(Gtk.Box):
         self.actions.append(b)
         return b
 
-    def _note(self, note):
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2,
-                      margin_top=10, margin_bottom=8, margin_start=12, margin_end=12)
-        for css, text in (("dim", note.app), ("heading", note.title), ("body", note.text)):
-            if text:
-                # phone text: plain labels, never markup
-                w = Gtk.Label(label=text, xalign=0, wrap=True, wrap_mode=2, lines=4, ellipsize=3)
-                w.add_css_class(css)
-                box.append(w)
-        links = Gtk.Box(spacing=4)
-        for text, show, action in (
-                ("Reply", note.reply_id, lambda: self._reply(note)),
-                ("Dismiss", note.dismissable, lambda: self.guard(self.notes.dismiss, note.id))):
-            if show:
-                link = Gtk.Button(label=text)
-                link.add_css_class("link-action")
-                link.connect("clicked", lambda _b, a=action: a())
-                links.append(link)
-        box.append(links)
-        return Gtk.ListBoxRow(child=box, activatable=False)
-
     def show(self, bus, device):
         self.features = Features(bus, device.id)
         self.notes = Notifications(bus, device.id)
@@ -105,44 +80,101 @@ class SidePanel(Gtk.Box):
         online = device.reachable
         self.actions.set_sensitive(online)
         self.media.set_sensitive(online)
-        clear(self.listbox)
-        self.clear_all.set_visible(False)
-        self.status.remove_css_class("online")
+        self.stats.set_visible(online)
+        self.state.set_label("Connected" if online else "Disconnected")
+        (self.dot.add_css_class if online else self.dot.remove_css_class)("online")
         if not online:
-            self.status.set_label("Phone not reachable. Check both are on the same Wi-Fi.")
             self.media.set_visible(False)
+            self._message("Phone not reachable", "Check both are on the same Wi-Fi.")
             return
         battery = self.features.battery()
-        self.status.set_label("Connected" if battery is None else
-                              f"Connected · {battery[0]}%{' charging' if battery[1] else ''}")
-        self.status.add_css_class("online")
+        self.battery_icon.set_visible(battery is not None)
+        self.battery.set_label("")
+        if battery:
+            level = max(0, min(100, round(battery[0] / 10) * 10))
+            suffix = "-charging" if battery[1] and level < 100 else ""
+            self.battery_icon.set_from_icon_name(f"battery-level-{level}{suffix}-symbolic")
+            self.battery.set_label(f"{battery[0]}%")
         self.ring.set_visible(self.features.has("findmyphone"))
         media = self.features.media()
         self.media.set_visible(bool(media and media[0]))
+        playing = bool(media and media[2])
+        (self.play.add_css_class if playing else self.play.remove_css_class)("on")
         if media:
             self.track.set_label(" · ".join(filter(None, media[:2])))
         if not self.features.has("notifications"):
-            self.listbox.append(row("Notifications are off",
-                                    "Allow notification access for KDE Connect on the phone."))
+            self._message("Notifications are off", "Allow notification access for KDE Connect on the phone.")
             return
         self.guard(self._fill)
 
+    def _message(self, title, text):
+        self.shown = None
+        self.clear_all.set_visible(False)
+        clear(self.listbox)
+        self.listbox.append(row(title, text))
+
     def _fill(self):
         notes = self.notes.list()
-        self.clear_all.set_visible(any(n.dismissable for n in notes))
+        if notes == self.shown:
+            return  # rebuilding would drop focus from a reply being typed
         if not notes:
-            self.listbox.append(row("No notifications"))
+            self._message("No notifications", "New phone notifications show up here.")
+            self.shown = notes
+            return
+        self.shown = notes
+        self.drafts = {n.id: self.drafts[n.id] for n in notes if n.id in self.drafts}
+        self.clear_all.set_visible(any(n.dismissable for n in notes))
+        clear(self.listbox)
         for note in notes:
-            self.listbox.append(self._note(note))
+            self.listbox.append(self._card(note))
 
-    def _reply(self, note):
-        # a dialog keeps the typed text safe while the list refreshes behind it
+    def _card(self, note):
+        # phone text goes into plain labels, never markup
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        box.add_css_class("note-card")
+        top = Gtk.Box(spacing=7)
+        icon = Gtk.Image(pixel_size=16)
+        if note.icon_path:
+            icon.set_from_file(note.icon_path)
+        else:
+            icon.set_from_icon_name("preferences-system-notifications-symbolic")
+        app = label("dim", note.app)
+        app.set_hexpand(True)
+        top.append(icon)
+        top.append(app)
+        if note.dismissable:
+            top.append(button("window-close-symbolic", "Dismiss",
+                              lambda: self.guard(self.notes.dismiss, note.id)))
+        box.append(top)
+        for css, text in (("heading", note.title), ("body", note.text)):
+            if text:
+                w = label(css, text)
+                w.set_wrap_mode(2)
+                w.set_lines(3)
+                w.set_ellipsize(3)
+                box.append(w)
+        if note.reply_id:
+            box.append(self._reply_line(note))
+        return Gtk.ListBoxRow(child=box, activatable=False)
+
+    def _reply_line(self, note):
         notes = self.notes
-        entry = Gtk.Entry(activates_default=True)
-        dialog = Adw.AlertDialog(heading="Reply", extra_child=entry)
-        dialog.add_response("cancel", "Cancel")
-        dialog.add_response("send", "Send")
-        dialog.set_default_response("send")
-        dialog.connect("response", lambda _d, answer: answer == "send"
-                       and self.guard(notes.reply, note.id, entry.get_text()))
-        dialog.present(self)
+        entry = Gtk.Entry(placeholder_text="Enter a message", hexpand=True,
+                          text=self.drafts.get(note.id, ""))
+        entry.update_property([Gtk.AccessibleProperty.LABEL], [f"Reply to {note.title}"])
+        entry.connect("changed", lambda e: self.drafts.__setitem__(note.id, e.get_text()))
+
+        def send():
+            text = entry.get_text()
+            if text.strip():
+                self.guard(self._deliver, notes, note.id, text, entry)
+
+        entry.connect("activate", lambda _e: send())
+        line = Gtk.Box(spacing=4, margin_top=6)
+        line.append(entry)
+        line.append(button("document-send-symbolic", "Send reply", send))
+        return line
+
+    def _deliver(self, notes, note_id, text, entry):
+        notes.reply(note_id, text)
+        entry.set_text("")  # only reached when the send did not raise

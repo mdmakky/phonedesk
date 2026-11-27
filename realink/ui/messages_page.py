@@ -3,7 +3,7 @@ from datetime import datetime
 from gi.repository import GLib
 
 from ..engine.messages import Messages
-from .widgets import Adw, Gtk, button, clear, row
+from .widgets import Adw, Gtk, button, clear, dated, row
 
 
 def stamp(milliseconds):
@@ -12,9 +12,9 @@ def stamp(milliseconds):
 
 
 class MessagesPage(Gtk.Box):
-    def __init__(self, guard):
+    def __init__(self, guard, on_unread=lambda _n: None):
         super().__init__()
-        self.guard = guard
+        self.guard, self.on_unread = guard, on_unread
         self.messages, self.device_id, self.current = None, None, None
         self.latest, self.threads = {}, {}  # thread -> newest Message, thread -> {uid: Message}
         self.name_of = lambda number: number
@@ -27,7 +27,10 @@ class MessagesPage(Gtk.Box):
         header = Gtk.Box()
         header.append(title)
         header.append(button("view-refresh-symbolic", "Reload conversations", self.load))
-        header.append(button("list-add-symbolic", "New message", lambda: self.open(None)))
+        new = Gtk.Button(label="+ New message")
+        new.add_css_class("link-action")
+        new.connect("clicked", lambda _b: self.open(None))
+        header.append(new)
         self.search = Gtk.SearchEntry(placeholder_text="Search messages")
         self.search.connect("search-changed", lambda _e: self._render_list())
         self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START)
@@ -109,6 +112,7 @@ class MessagesPage(Gtk.Box):
         return False
 
     def _render_list(self):
+        self.on_unread(sum(m.incoming and not m.read for m in self.latest.values()))
         query = self.search.get_text().strip().lower()
         clear(self.listbox)
         for message in sorted(self.latest.values(), key=lambda m: m.date, reverse=True):
@@ -116,7 +120,7 @@ class MessagesPage(Gtk.Box):
             if query and query not in title.lower() and query not in message.body.lower():
                 continue
             preview = " ".join(message.body.split()) or "Attachment"
-            r = row(title, f"{stamp(message.date)} · {preview}")
+            r = row(title, preview)
             r.set_title_lines(1)
             r.set_subtitle_lines(1)
             r.add_prefix(Adw.Avatar(size=36, text=title, show_initials=True))
@@ -126,7 +130,7 @@ class MessagesPage(Gtk.Box):
                 r.add_css_class("unread")
             if message.thread == self.current:
                 r.add_css_class("current")
-            self.listbox.append(r)
+            self.listbox.append(dated(r, stamp(message.date)))
 
     def open(self, thread):
         """Show a conversation, or the new-message form when thread is None."""

@@ -28,12 +28,14 @@ class CallsPage(Gtk.Box):
         header = Gtk.Box()
         header.append(title)
         header.append(button("view-refresh-symbolic", "Reload history and contacts", self.load))
-        self.status = Gtk.Label(xalign=0, wrap=True)
+        self.status = Gtk.Label(xalign=0, wrap=True, visible=False)
         self.status.add_css_class("dim")
         self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START)
         self.history = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START)
         self.history.connect("row-activated", lambda _l, r: self._pick(r.number))
-        self.note = Gtk.Label(xalign=0, wrap=True)
+        self.note = Gtk.Label(xalign=0, wrap=True, visible=False)
+        self.note.connect("notify::label", lambda w, _p: w.set_visible(bool(w.get_label())))
+        self.listbox.set_visible(False)
         self.note.add_css_class("dim")
         scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, child=self.history)
         for w in (header, self.status, self.listbox, self.note, scroll):
@@ -71,6 +73,9 @@ class CallsPage(Gtk.Box):
                            valign=Gtk.Align.CENTER)
         for w in (self.entry, pad, self.call):
             self.pad.append(w)
+        face = Gtk.Image(icon_name="avatar-default-symbolic", pixel_size=24, halign=Gtk.Align.CENTER)
+        face.add_css_class("face")
+        self.pad.prepend(face)
         for w in (self.search, self.results, self.pad):
             right.append(w)
 
@@ -88,6 +93,29 @@ class CallsPage(Gtk.Box):
         r.add_prefix(Adw.Avatar(size=36, text=title, show_initials=True))
         r.number = number
         r.set_activatable(bool(number))
+        return r
+
+    def _history_row(self, entry, number, when):
+        name = entry.name or number or "Private number"  # phone text, plain labels only
+        kind = Gtk.Box(spacing=6)
+        kind.add_css_class("kind")
+        kind.add_css_class("missed" if entry.kind == "Missed" else "dim")
+        icon = {"Outgoing": "call-outgoing-symbolic", "Incoming": "call-incoming-symbolic",
+                "Missed": "call-missed-symbolic"}.get(entry.kind, "call-start-symbolic")
+        kind.append(Gtk.Image(icon_name=icon, pixel_size=13))
+        kind.append(Gtk.Label(label=entry.kind or "Call"))
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, hexpand=True,
+                       valign=Gtk.Align.CENTER)
+        text.append(Gtk.Label(label=name, xalign=0, ellipsize=3))
+        text.append(kind)
+        date = Gtk.Label(label=when, valign=Gtk.Align.START)
+        date.add_css_class("dim")
+        line = Gtk.Box(spacing=12, margin_top=8, margin_bottom=8, margin_start=6, margin_end=10)
+        line.append(Adw.Avatar(size=36, text=name, show_initials=True))
+        line.append(text)
+        line.append(date)
+        r = Gtk.ListBoxRow(child=line, activatable=bool(number))
+        r.number = number
         return r
 
     def _search(self):
@@ -142,11 +170,7 @@ class CallsPage(Gtk.Box):
         for e in sorted(history, key=lambda e: e.when.timestamp() if e.when else 0, reverse=True):
             number = e.numbers[0] if e.numbers else ""
             when = e.when.strftime("%d-%m-%Y at %H:%M") if e.when else ""
-            r = self._row(e.name or number or "Private number",
-                          " · ".join(filter(None, (e.kind, when))), number)
-            if e.kind == "Missed":
-                r.add_css_class("missed")
-            self.history.append(r)
+            self.history.append(self._history_row(e, number, when))
         self._search()
 
     def _dial(self):
@@ -174,6 +198,7 @@ class CallsPage(Gtk.Box):
             self.on_incoming()
         self.shown = current
         self.listbox.remove_all()
+        self.listbox.set_visible(bool(current))
         for c in current:
             r = row(c.number, c.state.capitalize())
             if c.state in ("incoming", "waiting"):
