@@ -1,6 +1,11 @@
-from ..engine.bus import EngineError
+import threading
+
+from gi.repository import GLib
+
+from ..engine import phonebook
+from ..engine.bus import Bus, EngineError
 from ..engine.calls import NO_PHONE
-from .widgets import Gtk, button, row
+from .widgets import Adw, Gtk, button, clear, row
 
 KEYS = (("1", ""), ("2", "ABC"), ("3", "DEF"), ("4", "GHI"), ("5", "JKL"), ("6", "MNO"),
         ("7", "PQRS"), ("8", "TUV"), ("9", "WXYZ"), ("*", ""), ("0", "+"), ("#", ""))
@@ -11,19 +16,34 @@ class CallsPage(Gtk.Box):
         super().__init__()
         self.calls, self.guard, self.on_incoming = calls, guard, on_incoming
         self.shown = None
+        self.contacts, self.loading, self.attempted = [], False, False
 
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, hexpand=True,
                        margin_top=18, margin_bottom=12, margin_start=16, margin_end=16)
-        title = Gtk.Label(label="Calls", xalign=0)
+        title = Gtk.Label(label="Calls", xalign=0, hexpand=True)
         title.add_css_class("page-title")
+        header = Gtk.Box()
+        header.append(title)
+        header.append(button("view-refresh-symbolic", "Reload history and contacts", self.load))
         self.status = Gtk.Label(xalign=0, wrap=True)
         self.status.add_css_class("dim")
         self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START)
-        for w in (title, self.status, self.listbox):
+        self.history = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START)
+        self.history.connect("row-activated", lambda _l, r: self._pick(r.number))
+        self.note = Gtk.Label(xalign=0, wrap=True)
+        self.note.add_css_class("dim")
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, child=self.history)
+        for w in (header, self.status, self.listbox, self.note, scroll):
             left.append(w)
 
-        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, width_request=250,
-                        valign=Gtk.Align.CENTER, margin_start=22, margin_end=22)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=250,
+                        margin_top=18, margin_bottom=12, margin_start=22, margin_end=22)
+        self.search = Gtk.SearchEntry(placeholder_text="Search your contacts")
+        self.search.connect("search-changed", lambda _e: self._search())
+        self.matches = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START)
+        self.matches.connect("row-activated", lambda _l, r: self._pick(r.number))
+        self.results = Gtk.ScrolledWindow(vexpand=True, visible=False, child=self.matches,
+                                          hscrollbar_policy=Gtk.PolicyType.NEVER)
         self.entry = Gtk.Entry(placeholder_text="Enter a number", xalign=0.5,
                                input_purpose=Gtk.InputPurpose.PHONE)
         self.entry.update_property([Gtk.AccessibleProperty.LABEL], ["Phone number"])
@@ -44,12 +64,80 @@ class CallsPage(Gtk.Box):
         self.call.update_property([Gtk.AccessibleProperty.LABEL], ["Call"])
         self.call.add_css_class("call")
         self.call.connect("clicked", lambda _b: self._dial())
+        self.pad = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, vexpand=True,
+                           valign=Gtk.Align.CENTER)
         for w in (self.entry, pad, self.call):
+            self.pad.append(w)
+        for w in (self.search, self.results, self.pad):
             right.append(w)
 
         self.append(left)
         self.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         self.append(right)
+
+    def _pick(self, number):
+        self.search.set_text("")
+        self._search()
+        self.entry.set_text(number)
+
+    def _row(self, title, subtitle, number):
+        r = row(title, subtitle)
+        r.add_prefix(Adw.Avatar(size=36, text=title, show_initials=True))
+        r.number = number
+        r.set_activatable(bool(number))
+        return r
+
+    def _search(self):
+        query = self.search.get_text().strip().lower()
+        self.results.set_visible(bool(query))
+        self.pad.set_visible(not query)
+        clear(self.matches)
+        if not query:
+            return
+        found = [(c, n) for c in self.contacts for n in c.numbers
+                 if query in c.name.lower() or query in n.replace(" ", "")]
+        for contact, number in found[:50]:
+            self.matches.append(self._row(contact.name or number, number, number))
+        if not found:
+            self.matches.append(self._row("No match", "", ""))
+
+    def load(self):
+        try:
+            address = self.calls.address()
+        except EngineError:
+            address = None
+        if self.loading or not address:
+            return
+        self.loading = self.attempted = True
+        self.note.set_label("Loading history and contacts…")
+
+        def work():
+            try:
+                result = *phonebook.fetch(Bus(phonebook.SERVICE), address), None
+            except EngineError as e:
+                result = [], [], str(e)
+            GLib.idle_add(self._loaded, *result)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _loaded(self, contacts, history, error):
+        self.loading = False
+        if error:
+            self.note.set_label(f"{error}. On the phone, allow contact and call history "
+                                "sharing for this computer in Bluetooth settings.")
+            return
+        self.contacts = sorted(contacts, key=lambda c: c.name.lower())
+        self.note.set_label("" if history else "The phone shared no call history.")
+        clear(self.history)
+        for e in sorted(history, key=lambda e: e.when.timestamp() if e.when else 0, reverse=True):
+            number = e.numbers[0] if e.numbers else ""
+            when = e.when.strftime("%d-%m-%Y at %H:%M") if e.when else ""
+            r = self._row(e.name or number or "Private number",
+                          " · ".join(filter(None, (e.kind, when))), number)
+            if e.kind == "Missed":
+                r.add_css_class("missed")
+            self.history.append(r)
+        self._search()
 
     def _dial(self):
         self.guard(self.calls.dial, self.entry.get_text())
@@ -61,8 +149,11 @@ class CallsPage(Gtk.Box):
         except EngineError:
             available, current = False, []
         self.call.set_sensitive(available)
+        if available and not self.attempted and self.get_mapped():
+            self.load()
         self.status.set_label(NO_PHONE if not available else
-                              "" if current else "No call right now. Call history is not available yet.")
+                              "")
+        self.status.set_visible(bool(self.status.get_label()))
         if current == self.shown:
             return
         ringing = any(c.state == "incoming" for c in current)

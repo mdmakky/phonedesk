@@ -92,6 +92,7 @@ class App(Adw.Application):
                               lambda: self.tabs["Calls"].set_active(True))
         except EngineError:
             calls = None
+        self.calls = calls
         for name, icon, child in (
                 ("Calls", "call-start-symbolic", calls), ("Messages", "mail-unread-symbolic", None),
                 ("Photos", "image-x-generic-symbolic", self.photos), ("Apps", "view-app-grid-symbolic", None)):
