@@ -21,7 +21,7 @@ def label(css, text=""):
 
 
 class SidePanel(Gtk.Box):
-    def __init__(self, guard, send_files, send_clipboard):
+    def __init__(self, guard, send_files):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=290)
         self.guard = guard  # runs an action, turning EngineError into a toast
         self.features = self.notes = None
@@ -37,13 +37,13 @@ class SidePanel(Gtk.Box):
         phone.append(info)
 
         self.actions = Gtk.Box(spacing=8, homogeneous=True)
-        self.ring = self._quick("Ring", "audio-volume-high-symbolic",
+        self.ring = self._quick("Ring phone", "audio-volume-high-symbolic",
                                 lambda: self.guard(self.features.ring))
-        screen = self._quick("Screen", "video-display-symbolic", lambda: None)
+        self._quick("Play or pause phone media", "audio-x-generic-symbolic",
+                    lambda: self.guard(self.features.media_action, "PlayPause"))
+        self._quick("Send files to phone", "document-send-symbolic", send_files)
+        screen = self._quick("Screen mirroring comes in a later version", "phone-symbolic", lambda: None)
         screen.set_sensitive(False)
-        screen.set_tooltip_text("Coming in a later version")
-        self._quick("Clipboard", "edit-paste-symbolic", send_clipboard)
-        self._quick("Send", "document-send-symbolic", send_files)
 
         self.track = Gtk.Label(xalign=0, hexpand=True, ellipsize=3)
         controls = Gtk.Box(spacing=2)
@@ -58,7 +58,7 @@ class SidePanel(Gtk.Box):
         title = label("heading", "Notifications")
         title.set_hexpand(True)
         self.clear_all = Gtk.Button(label="Clear all")
-        self.clear_all.add_css_class("flat")
+        self.clear_all.add_css_class("link-action")
         self.clear_all.connect("clicked", lambda _b: self.guard(self.notes.clear))
         header.append(title)
         header.append(self.clear_all)
@@ -70,15 +70,33 @@ class SidePanel(Gtk.Box):
         for w in (card(phone), self.actions, self.media, notifications):
             self.append(w)
 
-    def _quick(self, text, icon, on_click):
-        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        content.append(Gtk.Image(icon_name=icon))
-        content.append(Gtk.Label(label=text))
-        b = Gtk.Button(child=content)
+    def _quick(self, tooltip, icon, on_click):
+        b = button(icon, tooltip, on_click)
+        b.remove_css_class("flat")
         b.add_css_class("quick")
-        b.connect("clicked", lambda _b: on_click())
         self.actions.append(b)
         return b
+
+    def _note(self, note):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2,
+                      margin_top=10, margin_bottom=8, margin_start=12, margin_end=12)
+        for css, text in (("dim", note.app), ("heading", note.title), ("body", note.text)):
+            if text:
+                # phone text: plain labels, never markup
+                w = Gtk.Label(label=text, xalign=0, wrap=True, wrap_mode=2, lines=4, ellipsize=3)
+                w.add_css_class(css)
+                box.append(w)
+        links = Gtk.Box(spacing=4)
+        for text, show, action in (
+                ("Reply", note.reply_id, lambda: self._reply(note)),
+                ("Dismiss", note.dismissable, lambda: self.guard(self.notes.dismiss, note.id))):
+            if show:
+                link = Gtk.Button(label=text)
+                link.add_css_class("link-action")
+                link.connect("clicked", lambda _b, a=action: a())
+                links.append(link)
+        box.append(links)
+        return Gtk.ListBoxRow(child=box, activatable=False)
 
     def show(self, bus, device):
         self.features = Features(bus, device.id)
@@ -115,13 +133,7 @@ class SidePanel(Gtk.Box):
         if not notes:
             self.listbox.append(row("No notifications"))
         for note in notes:
-            r = row(" · ".join(filter(None, (note.app, note.title))), note.text)
-            if note.reply_id:
-                r.add_suffix(button("mail-reply-sender-symbolic", "Reply", lambda n=note: self._reply(n)))
-            if note.dismissable:
-                r.add_suffix(button("window-close-symbolic", "Dismiss",
-                                    lambda n=note: self.guard(self.notes.dismiss, n.id)))
-            self.listbox.append(r)
+            self.listbox.append(self._note(note))
 
     def _reply(self, note):
         # a dialog keeps the typed text safe while the list refreshes behind it
