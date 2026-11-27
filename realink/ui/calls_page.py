@@ -1,8 +1,9 @@
+import subprocess
 import threading
 
 from gi.repository import GLib
 
-from ..engine import phonebook
+from ..engine import audio, phonebook
 from ..engine.bus import Bus, EngineError
 from ..engine.calls import NO_PHONE
 from .state import call_ended, ringing
@@ -66,7 +67,7 @@ class CallsPage(Gtk.Box):
             key = Gtk.Button(child=face)
             key.add_css_class("key")
             key.update_property([Gtk.AccessibleProperty.LABEL], [digit])
-            key.connect("clicked", lambda _b, d=digit: self.entry.set_text(self.entry.get_text() + d))
+            key.connect("clicked", lambda _b, d=digit: self._key(d))
             pad.attach(key, i % 3, i // 3, 1, 1)
         self.call = Gtk.Button(icon_name="call-start-symbolic", halign=Gtk.Align.CENTER)
         self.call.update_property([Gtk.AccessibleProperty.LABEL], ["Call"])
@@ -85,6 +86,27 @@ class CallsPage(Gtk.Box):
         self.append(left)
         self.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
         self.append(right)
+
+    def _key(self, digit):
+        # during a call the keypad sends tones, like a phone's in-call keypad
+        if any(c.state == "active" for c in self.shown or []):
+            self.guard(self.calls.send_tones, digit)
+        else:
+            self.entry.set_text(self.entry.get_text() + digit)
+
+    def dial_number(self, number):
+        self.entry.set_text(number)
+        self.entry.grab_focus()
+
+    def _mute(self):
+        def flip():
+            try:
+                audio.set_mic_muted(not audio.mic_muted())
+            except (OSError, subprocess.SubprocessError) as e:
+                raise EngineError(f"Could not change the microphone: {e}") from e
+        self.guard(flip)
+        self.shown = None  # redraw so the button shows the new state
+        self.refresh()
 
     def _pick(self, number):
         self.search.set_text("")
@@ -205,6 +227,20 @@ class CallsPage(Gtk.Box):
         self.listbox.set_visible(bool(current))
         for c in current:
             r = row(c.number, c.state.capitalize())
+            if c.state in ("active", "held"):
+                try:
+                    muted = audio.mic_muted()
+                except (OSError, subprocess.SubprocessError):
+                    muted = False
+                mute = button("microphone-sensitivity-muted-symbolic" if muted else
+                              "audio-input-microphone-symbolic", "Unmute" if muted else "Mute", self._mute)
+                if muted:
+                    mute.add_css_class("on")
+                r.add_suffix(mute)
+                r.add_suffix(button("media-playback-start-symbolic" if c.state == "held" else
+                                    "media-playback-pause-symbolic",
+                                    "Resume" if c.state == "held" else "Hold",
+                                    lambda: self.guard(self.calls.hold)))
             if c.state in ("incoming", "waiting"):
                 r.add_suffix(button("call-start-symbolic", "Answer",
                                     lambda p=c.path: self.guard(self.calls.answer, p)))

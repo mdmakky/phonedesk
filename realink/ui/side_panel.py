@@ -2,6 +2,9 @@ import threading
 
 from gi.repository import GLib
 
+import time
+
+from .. import settings
 from ..engine.bus import EngineError
 from ..engine.features import Features
 from ..engine.mirror import Mirror
@@ -16,6 +19,7 @@ class SidePanel(Gtk.Box):
         self.guard = guard  # runs an action, turning EngineError into a toast
         self.features = self.notes = None
         self.drafts, self.shown = {}, None
+        self.pinned = set()  # notification ids pinned to the top for this session
         self.mirror, self.addresses = Mirror(), []
         self.access, self.checking = None, False  # notification access: None until adb can tell
 
@@ -47,12 +51,17 @@ class SidePanel(Gtk.Box):
         self.stats = stats
 
         self.actions = Gtk.Box(spacing=12, homogeneous=True, margin_top=10)
-        self.ring = self._quick("Ring phone", "audio-volume-high-symbolic",
-                                lambda: self.guard(self.features.ring))
+        # same four indicators as the reference app: do not disturb, ringer, audio, ring my phone
+        self.dnd_button = self._quick("Do not disturb", "notifications-disabled-symbolic",
+                                      lambda: self._toggle_dnd())
+        self.ringer_button = self._quick("Ringer mode", "audio-volume-high-symbolic",
+                                         lambda: self._next_ringer())
         self.play = self._quick("Play or pause phone media", "audio-x-generic-symbolic",
                                 lambda: self.guard(self.features.media_action, "PlayPause"))
-        self._quick("Send files to phone", "document-send-symbolic", send_files)
-        self._quick("Mirror phone screen", "video-display-symbolic", mirror_screen)
+        self.ring = self._quick("Ring my phone", "find-location-symbolic",
+                                lambda: self.guard(self.features.ring))
+        self.send_files, self.mirror_screen = send_files, mirror_screen
+        self.phone_state = {"dnd": None, "ringer": None}
 
         self.track = Gtk.Label(xalign=0, hexpand=True, ellipsize=3)
         self.media = Gtk.Box(spacing=2)
@@ -138,6 +147,7 @@ class SidePanel(Gtk.Box):
             return
         self.guard(self._fill)
         self._check_access()
+        self._read_phone_state()
 
     def _adb(self, work, done=lambda _result: None):
         """Run adb off the UI thread. Without adb the answer stays unknown."""
@@ -154,6 +164,44 @@ class SidePanel(Gtk.Box):
             GLib.idle_add(lambda: done(result) and False)
 
         threading.Thread(target=run, daemon=True).start()
+
+    RINGER = {2: ("audio-volume-high-symbolic", "Ringer: sound"),
+              1: ("phone-vibrate-symbolic", "Ringer: vibrate"),
+              0: ("audio-volume-muted-symbolic", "Ringer: silent")}
+
+    def _read_phone_state(self):
+        def work(serial):
+            return {"dnd": self.mirror.dnd(serial), "ringer": self.mirror.ringer(serial)}
+        self._adb(work, self._show_phone_state)
+
+    def _show_phone_state(self, state):
+        if not state:
+            # without wireless debugging these two cannot be read or changed
+            for b in (self.dnd_button, self.ringer_button):
+                b.set_tooltip_text("Needs Wireless debugging, see the Apps tab")
+            return
+        self.phone_state = state
+        (self.dnd_button.add_css_class if state["dnd"] else self.dnd_button.remove_css_class)("on")
+        self.dnd_button.set_tooltip_text("Do not disturb " + ("on" if state["dnd"] else "off"))
+        icon, text = self.RINGER.get(state["ringer"], ("audio-volume-high-symbolic", "Ringer mode"))
+        self.ringer_button.set_icon_name(icon)
+        self.ringer_button.set_tooltip_text(text)
+        (self.ringer_button.add_css_class if state["ringer"] in (0, 1) else
+         self.ringer_button.remove_css_class)("on")
+
+    def _toggle_dnd(self):
+        on = not self.phone_state["dnd"]
+        self._adb(lambda serial: (self.mirror.set_dnd(serial, on), True)[1],
+                  lambda ok: ok and self._read_phone_state())
+
+    def _next_ringer(self):
+        current = self.phone_state["ringer"]
+        if current is None:
+            self._read_phone_state()
+            return
+        target = {2: 1, 1: 0, 0: 2}[current]  # sound, vibrate, silent, back to sound
+        self._adb(lambda serial: (self.mirror.set_ringer(serial, target), True)[1],
+                  lambda ok: ok and self._read_phone_state())
 
     def _check_access(self):
         if self.checking or self.access or not self.addresses:
@@ -176,7 +224,9 @@ class SidePanel(Gtk.Box):
         self.listbox.append(row(title, text))
 
     def _fill(self):
-        notes = self.notes.list()
+        muted = settings.load()["muted"]
+        notes = [n for n in self.notes.list() if n.app not in muted]
+        notes.sort(key=lambda n: n.id not in self.pinned)
         if notes == self.shown:
             return  # rebuilding would drop focus from a reply being typed
         if not notes:
@@ -205,6 +255,12 @@ class SidePanel(Gtk.Box):
         app.set_hexpand(True)
         top.append(icon)
         top.append(app)
+        pin = button("view-pin-symbolic", "Unpin" if note.id in self.pinned else "Pin",
+                     lambda: self._pin(note.id))
+        if note.id in self.pinned:
+            pin.add_css_class("on")
+        top.append(pin)
+        top.append(self._mute_menu(note.app))
         if note.dismissable:
             top.append(button("window-close-symbolic", "Dismiss",
                               lambda: self.guard(self.notes.dismiss, note.id)))
@@ -219,6 +275,36 @@ class SidePanel(Gtk.Box):
         if note.reply_id:
             box.append(self._reply_line(note))
         return Gtk.ListBoxRow(child=box, activatable=False)
+
+    def _pin(self, note_id):
+        self.pinned ^= {note_id}
+        self.shown = None
+        self.guard(self._fill)
+
+    def _mute_menu(self, app):
+        menu = Gtk.MenuButton(icon_name="view-more-symbolic", tooltip_text="More options")
+        menu.add_css_class("flat")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        popover = Gtk.Popover(child=box)
+        for text, seconds in (("Mute for 1 hour", 3600), ("Mute for 8 hours", 8 * 3600),
+                              ("Mute for 1 day", 24 * 3600)):
+            item = Gtk.Button(child=Gtk.Label(label=f"{text}: {app}", xalign=0, ellipsize=3,
+                                              max_width_chars=30))
+            item.add_css_class("flat")
+            item.connect("clicked", lambda _b, s=seconds: (popover.popdown(), self._mute(app, s)))
+            box.append(item)
+        menu.set_popover(popover)
+        return menu
+
+    def _mute(self, app, seconds):
+        values = settings.load()
+        values["muted"][app] = time.time() + seconds
+        try:
+            settings.save(values)
+        except OSError:
+            pass
+        self.shown = None
+        self.guard(self._fill)
 
     def _reply_line(self, note):
         notes = self.notes
