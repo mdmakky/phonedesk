@@ -46,7 +46,7 @@ class SidePanel(Gtk.Box):
         phone.append(info)
         self.stats = stats
 
-        self.actions = Gtk.Box(spacing=8, homogeneous=True)
+        self.actions = Gtk.Box(spacing=12, homogeneous=True, margin_top=10)
         self.ring = self._quick("Ring phone", "audio-volume-high-symbolic",
                                 lambda: self.guard(self.features.ring))
         self.play = self._quick("Play or pause phone media", "audio-x-generic-symbolic",
@@ -195,7 +195,7 @@ class SidePanel(Gtk.Box):
         # phone text goes into plain labels, never markup
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
         box.add_css_class("note-card")
-        top = Gtk.Box(spacing=7)
+        top = Gtk.Box(spacing=8)
         icon = Gtk.Image(pixel_size=16)
         if note.icon_path:
             icon.set_from_file(note.icon_path)

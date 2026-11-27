@@ -12,7 +12,7 @@ from .widgets import Adw, Gtk, label
 class AppsPage(Gtk.Box):
     def __init__(self, toast, mirror=None):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10,
-                         margin_top=22, margin_start=26, margin_end=18, margin_bottom=12)
+                         margin_top=24, margin_start=24, margin_end=18, margin_bottom=16)
         self.toast, self.mirror = toast, mirror or Mirror()
         self.addresses, self.serial, self.all_apps, self.busy = [], None, [], False
         self.icons = {}
@@ -143,12 +143,15 @@ class AppsPage(Gtk.Box):
         for app in self.all_apps:
             if query and query not in app.name.lower():
                 continue
-            face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=8, margin_bottom=8)
+            face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=4, margin_bottom=4,
+                           width_request=100)
             if app.package in self.icons:
                 face.append(Gtk.Image(file=str(self.icons[app.package]), pixel_size=48))
             else:
                 face.append(Adw.Avatar(size=48, text=app.name, show_initials=True))
-            face.append(Gtk.Label(label=app.name, ellipsize=3, max_width_chars=12))
+            name = Gtk.Label(label=app.name, ellipsize=3, width_request=82, max_width_chars=10)
+            name.add_css_class("caption")
+            face.append(name)
             child = Gtk.FlowBoxChild(child=face, tooltip_text=app.name)
             child.app = app
             self.grid.append(child)

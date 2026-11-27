@@ -23,8 +23,8 @@ class CallsPage(Gtk.Box):
         self.on_ring = on_ring
         self.connect("map", lambda _w: self.load())  # fresh history each time the tab opens
 
-        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, hexpand=True,
-                       margin_top=18, margin_bottom=12, margin_start=16, margin_end=16)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, hexpand=True,
+                       margin_top=24, margin_bottom=12, margin_start=24, margin_end=4)
         title = Gtk.Label(label="Calls", xalign=0, hexpand=True)
         title.add_css_class("page-title")
         header = Gtk.Box()
@@ -43,8 +43,8 @@ class CallsPage(Gtk.Box):
         for w in (header, self.status, self.listbox, self.note, scroll):
             left.append(w)
 
-        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=250,
-                        margin_top=18, margin_bottom=12, margin_start=22, margin_end=22)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=336,
+                        margin_top=24, margin_bottom=16, margin_start=56, margin_end=56)
         right.set_hexpand(False)
         self.search = Gtk.SearchEntry(placeholder_text="Search your contacts")
         self.search.connect("search-changed", lambda _e: self._search())
@@ -93,7 +93,7 @@ class CallsPage(Gtk.Box):
 
     def _row(self, title, subtitle, number):
         r = row(title, subtitle)
-        r.add_prefix(Adw.Avatar(size=36, text=title, show_initials=True))
+        r.add_prefix(Adw.Avatar(size=48, text=title, show_initials=True))
         r.number = number
         r.set_activatable(bool(number))
         return r
@@ -113,8 +113,8 @@ class CallsPage(Gtk.Box):
         text.append(kind)
         date = Gtk.Label(label=when, valign=Gtk.Align.START)
         date.add_css_class("dim")
-        line = Gtk.Box(spacing=12, margin_top=8, margin_bottom=8, margin_start=6, margin_end=10)
-        line.append(Adw.Avatar(size=36, text=name, show_initials=True))
+        line = Gtk.Box(spacing=16, margin_top=12, margin_bottom=12, margin_start=0, margin_end=20)
+        line.append(Adw.Avatar(size=32, text=name, show_initials=True))
         line.append(text)
         line.append(date)
         r = Gtk.ListBoxRow(child=line, activatable=bool(number))

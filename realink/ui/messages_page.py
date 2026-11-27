@@ -21,8 +21,8 @@ class MessagesPage(Gtk.Box):
         self.pending, self.watched = False, set()
         self.wanted = set()  # attachment names to open when they arrive
 
-        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, width_request=280,
-                       margin_top=18, margin_bottom=12, margin_start=16, margin_end=12)
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=360,
+                       margin_top=24, margin_bottom=12, margin_start=24, margin_end=4)
         left.set_hexpand(False)
         title = Gtk.Label(label="Messages", xalign=0, hexpand=True)
         title.add_css_class("page-title")
@@ -41,8 +41,8 @@ class MessagesPage(Gtk.Box):
         for w in (header, self.search, scroll):
             left.append(w)
 
-        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, hexpand=True,
-                        margin_top=18, margin_bottom=12, margin_start=16, margin_end=16)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, hexpand=True,
+                        margin_top=24, margin_bottom=24, margin_start=24, margin_end=24)
         self.heading = Gtk.Label(xalign=0, ellipsize=3)
         self.heading.add_css_class("heading")
         self.number = Gtk.Entry(placeholder_text="To: phone number", input_purpose=Gtk.InputPurpose.PHONE)
@@ -126,7 +126,7 @@ class MessagesPage(Gtk.Box):
             r = row(title, preview)
             r.set_title_lines(1)
             r.set_subtitle_lines(1)
-            r.add_prefix(Adw.Avatar(size=36, text=title, show_initials=True))
+            r.add_prefix(Adw.Avatar(size=32, text=title, show_initials=True))
             r.set_activatable(True)
             r.thread = message.thread
             if message.incoming and not message.read:
