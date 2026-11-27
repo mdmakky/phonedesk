@@ -1,3 +1,4 @@
+import subprocess
 import time
 from pathlib import Path
 
@@ -7,11 +8,17 @@ from .. import settings
 from ..engine.bus import Bus, EngineError
 from ..engine.calls import SERVICE as TELEPHONY, Calls
 from ..engine.devices import Devices
+from ..engine.phone import Companion
+from ..link.announce import announce
+from ..link.identity import ensure_identity
+from ..link.pairing import Pairing
+from ..link.server import LinkServer
 from ..engine.phonebook import name_lookup
 from ..engine.features import Features
 from ..engine.messages import Messages, is_new_sms
 from ..engine.notifications import Notifications
 from .apps_page import AppsPage
+from . import pair_page
 from .calls_page import CallsPage
 from .messages_page import MessagesPage
 from .onboarding import Onboarding
@@ -89,6 +96,13 @@ class App(Adw.Application):
         self.messages.set_names(self.name_of)
 
     def do_shutdown(self):
+        if getattr(self, "withdraw", None):
+            try:
+                self.withdraw()
+            except EngineError:
+                pass
+        if getattr(self, "link", None):
+            self.link.stop()
         if self.window:
             # queued thumbnails would otherwise keep the process alive after the window closes
             self.photos.pool.shutdown(wait=False, cancel_futures=True)
@@ -110,8 +124,17 @@ class App(Adw.Application):
         except EngineError:
             pass
         self.setup = Onboarding(self.devices, self.guard)
+        pair = Adw.PreferencesGroup(title="Or use the REA Link phone app",
+                                    description="No KDE Connect needed. Install REA Link on the phone, then scan a code.")
+        start = Gtk.Button(label="Show pairing code", halign=Gtk.Align.START)
+        start.add_css_class("suggested-action")
+        start.connect("clicked", lambda _b: self._pair())
+        pair.add(start)
+        self.setup.add(pair)
         self.stack.add_named(self._with_header(self.setup), "setup")
         self.stack.add_named(self._main_view(), "main")
+        self._start_link()
+        self.settings_page.on_pair = self._pair
         self.toasts.set_child(self.stack)
         self.window.set_content(self.toasts)
         drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
@@ -292,6 +315,44 @@ class App(Adw.Application):
             self.apps.open_app(None)
         else:
             self.tabs["Apps"].set_active(True)  # shows how to connect
+
+    def _start_link(self):
+        """The connection to our own phone app. KDE Connect keeps working beside it."""
+        self.companion, self.link, self.withdraw, self.pair_dialog = None, None, None, None
+        folder = Path(GLib.get_user_data_dir()) / "realink"
+        try:
+            self.identity = ensure_identity(folder)
+            self.pairing = Pairing(folder / "phones.json")
+            self.link = LinkServer(self.identity, self.pairing,
+                                   lambda kind, data: GLib.idle_add(self._link_event, kind, data))
+            self.link.start()
+        except (OSError, subprocess.SubprocessError) as e:
+            self.link = None
+            GLib.idle_add(lambda: self.toast(f"Phone app link is off: {e}") and False)
+            return
+        self.companion = Companion(self.link)
+        self.companion.on_change(self.queue_refresh)
+        self.side.companion = self.companion
+        try:
+            self.withdraw = announce(Bus("org.freedesktop.Avahi", system=True),
+                                     f"REA Link on {GLib.get_host_name()}", self.link.port)
+        except EngineError:
+            pass  # phones can still use the address in the QR code
+
+    def _link_event(self, kind, data):
+        self.companion.handle(kind, data)
+        if kind == "paired":
+            if self.pair_dialog:
+                self.pair_dialog.close()
+            self.toast(f"{data['name']} paired")
+        return False
+
+    def _pair(self):
+        if not self.link:
+            self.toast("The phone app link could not start")
+            return
+        self.pair_dialog = pair_page.present(self.window, self.pairing, self.identity, self.link.port,
+                                             GLib.get_host_name())
 
     def _call_number(self, number):
         if self.calls:

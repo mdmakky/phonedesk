@@ -40,6 +40,7 @@ class SettingsPage(Gtk.Box):
         self.on_change, self.on_unpair, self.toast = on_change, on_unpair, toast
         self.values = settings.load()
         self.device_name = None
+        self.on_pair = lambda: None
 
         back = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text="Back", halign=Gtk.Align.START)
         back.add_css_class("flat")
@@ -151,6 +152,9 @@ class SettingsPage(Gtk.Box):
             devices.append(card(self.device_name, "Paired through KDE Connect", remove))
         else:
             devices.append(card("No phone linked", "Open KDE Connect on the phone to pair"))
+        pair = Gtk.Button(label="Pair")
+        pair.connect("clicked", lambda _b: self.on_pair())
+        devices.append(card("Pair the REA Link phone app", "Works without KDE Connect or debugging", pair))
         page.append(devices)
 
     def _confirm_remove(self):
