@@ -12,6 +12,14 @@ INBOX = 1
 
 
 @dataclass(frozen=True)
+class Attachment:
+    part: int
+    mime: str
+    thumbnail: str  # base64, may be empty
+    uid: str
+
+
+@dataclass(frozen=True)
 class Message:
     thread: int
     uid: int
@@ -20,11 +28,22 @@ class Message:
     date: int  # milliseconds since the epoch
     incoming: bool
     read: bool
+    attachments: tuple = ()
 
 
 def parse(raw):
     _event, body, addresses, date, kind, read, thread, uid = raw[:8]
-    return Message(thread, uid, body, tuple(a[0] for a in addresses), date, kind == INBOX, bool(read))
+    attachments = tuple(Attachment(*a[:4]) for a in (raw[9] if len(raw) > 9 else ()))
+    return Message(thread, uid, body, tuple(a[0] for a in addresses), date, kind == INBOX, bool(read),
+                   attachments)
+
+
+def is_new_sms(message, since, seen):
+    """True once for each unread incoming message that arrived after `since` (ms)."""
+    if not message.incoming or message.read or message.date <= since or message.uid in seen:
+        return False
+    seen.add(message.uid)
+    return True
 
 
 class Messages:
@@ -48,6 +67,13 @@ class Messages:
     def on_message(self, callback):
         for signal in ("conversationCreated", "conversationUpdated"):
             self.bus.subscribe(self.path, IFACE, signal, lambda _p, args: callback(parse(args[0])))
+
+    def request_attachment(self, attachment):
+        self._call("requestAttachmentFile", "(xs)", (attachment.part, attachment.uid))
+
+    def on_attachment(self, callback):
+        self.bus.subscribe(self.path, IFACE, "attachmentReceived",
+                           lambda _p, args: callback(args[0], args[1]))
 
     def reply(self, thread, text):
         if not text.strip():
