@@ -15,7 +15,7 @@ Installed 2026-11-28: kdeconnectd 26.08.3, android-tools 37.0.0p1, fuse-sshfs 3.
 |---|---|---|
 | Pairing | `kdeconnect-cli -l`, then `kdeconnect-cli --pair --device <id>` | pass, paired and reachable over LAN |
 | Ping | `kdeconnect-cli --ping --device <id>` | pass, seen on phone |
-| Notification appears | `busctl --user call org.kde.kdeconnect /modules/kdeconnect/devices/<id>/notifications org.kde.kdeconnect.device.notifications activeNotifications` | 0 listed so far; needs a recheck |
+| Notification appears | `busctl --user call org.kde.kdeconnect /modules/kdeconnect/devices/<id>/notifications org.kde.kdeconnect.device.notifications activeNotifications` | pass after granting Notification access and reopening KDE Connect on the phone |
 | Share a file to the phone | `kdeconnect-cli --share <file> --device <id>` | pass, file arrived |
 | Ring | `kdeconnect-cli --ring --device <id>` | pass, phone rang |
 | Clipboard PC to phone | `kdeconnect-cli --send-clipboard --device <id>` | sent without error; not yet confirmed on phone |
@@ -29,3 +29,13 @@ Installed 2026-11-28: kdeconnectd 26.08.3, android-tools 37.0.0p1, fuse-sshfs 3.
 
 - In kdeconnectd 26.08.3 the D-Bus `sendClipboard` takes no argument. Plan task 3 `send_clipboard(text)` cannot work as written.
 - Calls appear under `/org/pipewire/Telephony/ag1` through ObjectManager, interface `org.pipewire.Telephony.Call1` (`LineIdentification`, `Name`, `State`). `busctl tree` does not show them.
+
+## Later checks (2026-11-28)
+
+| Check | Result |
+|---|---|
+| Notification dismiss from PC | pass |
+| Notification reply from PC | pass, tested by the owner |
+| Wireless debugging pairing, app list, app icons | pass, 75 apps with icons |
+
+Not recorded yet: SMS send, answer and hang up from the PC, call audio by ear, screen mirroring, single-app window, file drop, clipboard to phone.
