@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=REA Link
+Comment=Notifications, files and photos from your Android phone
+Exec=python3 -m realink
+Icon=phone-symbolic
+Terminal=false
+Categories=Utility;Network;
