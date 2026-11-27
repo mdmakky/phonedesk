@@ -27,8 +27,8 @@ class PhoneControlTest(unittest.TestCase):
             mirror(shell="")[0].set_ringer("S", 7)
 
     def test_recent_packages_in_order_without_duplicates_or_launcher(self):
-        text = ("  realActivity=com.whatsapp/.Main\n  realActivity=com.sec.android.app.launcher/.Home\n"
-                "  realActivity=org.a.b/org.a.b.X\n  realActivity=com.whatsapp/.Other\n")
+        text = ("  realActivity={com.whatsapp/.Main}\n  realActivity=com.sec.android.app.launcher/.Home\n"
+                "  realActivity={org.a.b/org.a.b.X}\n  realActivity=com.whatsapp/.Other\n")
         self.assertEqual(recent_packages(text, {"com.sec.android.app.launcher"}), ["com.whatsapp", "org.a.b"])
 
 
