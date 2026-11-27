@@ -11,7 +11,7 @@ from .widgets import Gtk, button, clear, label, row
 
 class SidePanel(Gtk.Box):
     def __init__(self, guard, send_files, reload_all, mirror_screen):
-        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=14, width_request=288)
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=14, width_request=332)
         self.set_hexpand(False)  # children expand inside the column, the column itself stays fixed
         self.guard = guard  # runs an action, turning EngineError into a toast
         self.features = self.notes = None

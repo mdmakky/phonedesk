@@ -12,11 +12,11 @@ from ..engine.features import Features
 from ..engine.messages import Messages, is_new_sms
 from ..engine.notifications import Notifications
 from .apps_page import AppsPage
-from . import settings_dialog
 from .calls_page import CallsPage
 from .messages_page import MessagesPage
 from .onboarding import Onboarding
 from .photos_page import PhotosPage
+from .settings_page import SettingsPage
 from .side_panel import SidePanel
 from .state import view_state
 from .widgets import Adw, Gtk, button
@@ -193,9 +193,13 @@ class App(Adw.Application):
         choices.append(close)
         menu.set_popover(popover)
 
-        bar = Gtk.Box(spacing=6, margin_end=10, margin_bottom=4)
+        gear = Gtk.Button(icon_name="emblem-system-symbolic", tooltip_text="Settings")
+        gear.add_css_class("flat")
+        gear.connect("clicked", lambda _b: self._settings())
+        bar = Gtk.Box(spacing=2, margin_end=10, margin_bottom=4)
         bar.append(tabs)
         bar.append(menu)
+        bar.append(gear)
         content = Gtk.Box(vexpand=True)
         content.add_css_class("content")
         content.set_overflow(Gtk.Overflow.HIDDEN)
@@ -213,24 +217,32 @@ class App(Adw.Application):
         titlebar.append(title)
         titlebar.append(Gtk.WindowControls(side=Gtk.PackType.END))
 
-        self.side.set_margin_start(16)
-        self.side.set_margin_end(16)
+        self.side.set_margin_start(24)
+        self.side.set_margin_end(24)
         self.side.set_margin_top(6)
         self.side.set_margin_bottom(12)
-        body = Gtk.Box(vexpand=True)
-        body.append(self.side)
-        body.append(main)
+        phone = Gtk.Box(vexpand=True)
+        phone.append(self.side)
+        phone.append(main)
+        self.settings_page = SettingsPage(lambda: self.body.set_visible_child_name("phone"),
+                                          self._apply_settings, self._unpair, self.toast)
+        self.body = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, vexpand=True)
+        self.body.add_named(phone, "phone")
+        self.body.add_named(self.settings_page, "settings")
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         box.append(Gtk.WindowHandle(child=titlebar))
-        box.append(body)
+        box.append(self.body)
         return box
 
     def _settings(self):
-        name = self.device.name if self.device else None
-        settings_dialog.present(self.window, name, self._apply_settings, self._unpair, self.toast)
+        self.settings_page.show_for(self.device.name if self.device else None)
+        self.body.set_visible_child_name("settings")
 
     def _apply_settings(self, values):
         self.settings = values
+        Adw.StyleManager.get_default().set_color_scheme({
+            "light": Adw.ColorScheme.FORCE_LIGHT, "dark": Adw.ColorScheme.FORCE_DARK,
+        }.get(values["theme"], Adw.ColorScheme.DEFAULT))
         colour = settings.ACCENTS[values["accent"]]
         display = self.window.get_display()
         if self.accent_css:
@@ -247,6 +259,7 @@ class App(Adw.Application):
     def _unpair(self):
         if self.device:
             self.guard(self.devices.unpair, self.device.id)
+            self.body.set_visible_child_name("phone")
             self.queue_refresh()
 
     def _sms(self, message):
