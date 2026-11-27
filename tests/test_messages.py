@@ -59,3 +59,12 @@ class NameLookupTest(unittest.TestCase):
         self.assertEqual(name("123"), "Desk")
         self.assertEqual(name("9123"), "9123")
         self.assertEqual(name("bKash"), "bKash")
+
+
+class AttachmentSendTest(unittest.TestCase):
+    def test_reply_with_picture_only(self):
+        bus = FakeBus()
+        self.assertTrue(Messages(bus, "c").reply(7, "", ["/tmp/a b.jpg"]))
+        _, method, (thread, text, files) = bus.calls[0]
+        self.assertEqual((method, thread, text, [f.unpack() for f in files]),
+                         ("replyToConversation", 7, "", ["file:///tmp/a%20b.jpg"]))

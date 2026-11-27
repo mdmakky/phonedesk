@@ -132,7 +132,7 @@ class App(Adw.Application):
         self.photos = PhotosPage(self.toast)
         self.badge = Gtk.Label(halign=Gtk.Align.END, valign=Gtk.Align.START, visible=False)
         self.badge.add_css_class("badge")
-        self.messages = MessagesPage(self.guard, self._unread)
+        self.messages = MessagesPage(self.guard, self._unread, self._call_number)
         pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, vexpand=True, hexpand=True)
         tabs = Gtk.Box(spacing=8, hexpand=True, margin_start=8)
         self.tabs = {}
@@ -277,6 +277,11 @@ class App(Adw.Application):
             self.apps.open_app(None)
         else:
             self.tabs["Apps"].set_active(True)  # shows how to connect
+
+    def _call_number(self, number):
+        if self.calls:
+            self.calls.dial_number(number)
+            self.tabs["Calls"].set_active(True)
 
     def _unread(self, count):
         self.badge.set_label(str(min(count, 99)))

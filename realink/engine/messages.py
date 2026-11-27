@@ -1,5 +1,6 @@
 """SMS through KDE Connect. Message struct order is from conversationmessage.h (v26.08)."""
 import re
+from pathlib import Path
 from dataclasses import dataclass
 
 from gi.repository import GLib
@@ -46,6 +47,10 @@ def is_new_sms(message, since, seen):
     return True
 
 
+def _urls(files):
+    return [GLib.Variant("s", Path(f).as_uri()) for f in files]
+
+
 class Messages:
     def __init__(self, bus, device_id):
         self.bus = bus
@@ -75,17 +80,18 @@ class Messages:
         self.bus.subscribe(self.path, IFACE, "attachmentReceived",
                            lambda _p, args: callback(args[0], args[1]))
 
-    def reply(self, thread, text):
-        if not text.strip():
+    def reply(self, thread, text, files=()):
+        if not text.strip() and not files:
             return False
-        self._call("replyToConversation", "(xsav)", (thread, text, []))
+        self._call("replyToConversation", "(xsav)", (thread, text, _urls(files)))
         return True
 
-    def send(self, number, text):
-        if not text.strip():
+    def send(self, number, text, files=()):
+        if not text.strip() and not files:
             return False
         number = re.sub(r"[\s\-()]", "", number)
         if not re.fullmatch(r"\+?[0-9*#]+", number):
             raise EngineError("Enter a phone number")
-        self._call("sendWithoutConversation", "(avsav)", ([GLib.Variant("(s)", (number,))], text, []))
+        self._call("sendWithoutConversation", "(avsav)",
+                   ([GLib.Variant("(s)", (number,))], text, _urls(files)))
         return True
