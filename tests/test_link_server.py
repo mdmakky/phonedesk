@@ -115,6 +115,7 @@ class ServerTest(unittest.TestCase):
         second.send({"type": "hello", "token": token, **PHONE})
         second.receive()
         self.event("online")
+        self.assertIsNone(first.receive())  # the stale link is really closed, not left hanging
         time.sleep(0.3)
         kinds = []
         while not self.events.empty():

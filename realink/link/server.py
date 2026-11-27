@@ -8,6 +8,14 @@ from .frames import FrameReader, ProtocolError, encode
 IDLE_TIMEOUT = 90
 
 
+def _hang_up(conn):
+    """close() from another thread does not wake a blocked recv; shutdown does."""
+    try:
+        conn.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+
+
 class LinkServer:
     def __init__(self, identity, pairing, on_event, port=47820, host="0.0.0.0"):
         self.identity, self.pairing, self.on_event = identity, pairing, on_event
@@ -27,7 +35,7 @@ class LinkServer:
             self.listener.close()
         with self.lock:
             for conn in list(self.links.values()):
-                conn.close()
+                _hang_up(conn)
 
     def connected(self):
         with self.lock:
@@ -109,7 +117,7 @@ class LinkServer:
                 old = self.links.get(phone["id"])
                 self.links[phone["id"]] = conn
             if old is not None:
-                old.close()  # a reconnect replaces the stale link
+                _hang_up(old)  # a reconnect replaces the stale link
             self.on_event("online", phone)
             return {**phone, "online": True}
         return None
