@@ -51,6 +51,21 @@ class App(Adw.Application):
             action = Gio.SimpleAction.new(name, GLib.VariantType("s"))
             action.connect("activate", lambda _a, target, h=handler: h(target.get_string()))
             self.add_action(action)
+        # keyboard shortcuts, following the reference app where it has one
+        for name, accels, handler in (
+                ("tab-calls", ["<Control>1"], lambda: self.tabs["Calls"].set_active(True)),
+                ("tab-messages", ["<Control>2"], lambda: self.tabs["Messages"].set_active(True)),
+                ("tab-photos", ["<Control>3"], lambda: self.tabs["Photos"].set_active(True)),
+                ("tab-apps", ["<Control>4"], lambda: self.tabs["Apps"].set_active(True)),
+                ("dnd", ["<Control><Shift>d"], lambda: self.side._toggle_dnd()),
+                ("mute", ["<Control><Shift>m"], lambda: self.calls and self.calls._mute()),
+                ("screen", ["<Control>p"], self._mirror),
+                ("settings", ["<Control>comma"], self._settings),
+                ("quit", ["<Control>q"], self.quit)):
+            action = Gio.SimpleAction.new(name, None)
+            action.connect("activate", lambda *_a, h=handler: h())
+            self.add_action(action)
+            self.set_accels_for_action(f"app.{name}", accels)
         show = Gio.SimpleAction.new("show", None)
         show.connect("activate", lambda *_: self.window.present())
         self.add_action(show)

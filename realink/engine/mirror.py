@@ -29,15 +29,16 @@ def recent_packages(text, skip=()):
     return found
 
 
-def launcher_entry(app, scrcpy, serial):
-    """A desktop launcher that opens one phone app in its own window."""
+def launcher_entry(app, root, icon="phone-symbolic"):
+    """A desktop launcher that opens one phone app in its own window.
+    The adb port changes between sessions, so REA Link finds the phone when it runs."""
     if not re.fullmatch(PACKAGE, app.package):
         raise ValueError(app.package)
     name = " ".join(app.name.split())
     return ("[Desktop Entry]\nType=Application\n"
             f"Name={name}\nComment=Phone app through REA Link\n"
-            f'Exec="{scrcpy}" --serial={serial} --new-display --start-app={app.package}\n'
-            "Icon=phone-symbolic\nTerminal=false\nCategories=Utility;\n")
+            f'Exec=env "PYTHONPATH={root}" python3 -m realink --open-app {app.package}\n'
+            f"Icon={icon}\nTerminal=false\nCategories=Utility;\n")
 
 
 def parse_apps(text):
