@@ -5,7 +5,7 @@ class FakeBus:
     def __init__(self):
         self.props, self.returns, self.calls, self.subs = {}, {}, [], []
 
-    def call(self, path, iface, method, signature="()", args=()):
+    def call(self, path, iface, method, signature="()", args=(), timeout_ms=5000):
         self.calls.append((path, method, args))
         result = self.returns.get((path, method))
         if isinstance(result, Exception):
