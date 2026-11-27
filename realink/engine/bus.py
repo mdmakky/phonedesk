@@ -8,10 +8,10 @@ class EngineError(Exception):
 
 
 class Bus:
-    def __init__(self, service=SERVICE):
+    def __init__(self, service=SERVICE, system=False):
         self._service = service
         try:
-            self._conn = Gio.bus_get_sync(Gio.BusType.SESSION)
+            self._conn = Gio.bus_get_sync(Gio.BusType.SYSTEM if system else Gio.BusType.SESSION)
         except GLib.Error as e:
             raise EngineError(e.message) from e
 
