@@ -3,7 +3,8 @@ import os
 from pathlib import Path
 
 ACCENTS = {"system": None, "coral": "#e5645a", "blue": "#0071e3", "green": "#2e8b57"}
-DEFAULTS = {"accent": "system", "sms_alerts": True}
+THEMES = ("system", "light", "dark")
+DEFAULTS = {"accent": "system", "sms_alerts": True, "theme": "system"}
 
 
 def _path():
@@ -16,6 +17,8 @@ def load(path=None):
         stored = json.loads((path or _path()).read_text())
         if stored.get("accent") in ACCENTS:
             values["accent"] = stored["accent"]
+        if stored.get("theme") in THEMES:
+            values["theme"] = stored["theme"]
         if isinstance(stored.get("sms_alerts"), bool):
             values["sms_alerts"] = stored["sms_alerts"]
     except (OSError, ValueError, AttributeError):
