@@ -1,0 +1,34 @@
+Name:           realink
+Version:        0.1.0
+Release:        1%{?dist}
+Summary:        Use an Android phone from the GNOME desktop without an account
+License:        LicenseRef-Not-Specified
+Source0:        %{name}-%{version}.tar.gz
+BuildArch:      noarch
+
+Requires:       python3 python3-gobject gtk4 libadwaita
+Requires:       kdeconnectd fuse-sshfs bluez-obexd
+Recommends:     android-tools
+
+%description
+Notifications, SMS, calls, photos, files and screen mirroring for an Android
+phone, built on KDE Connect, PipeWire telephony and scrcpy.
+
+%prep
+%autosetup
+
+%install
+mkdir -p %{buildroot}%{_datadir}/%{name} %{buildroot}%{_bindir} %{buildroot}%{_datadir}/applications
+cp -a realink %{buildroot}%{_datadir}/%{name}/
+find %{buildroot}%{_datadir}/%{name} -name __pycache__ -prune -exec rm -rf {} +
+cat > %{buildroot}%{_bindir}/%{name} <<'EOF'
+#!/bin/sh
+PYTHONPATH=%{_datadir}/%{name}${PYTHONPATH:+:$PYTHONPATH} exec python3 -m realink "$@"
+EOF
+chmod 755 %{buildroot}%{_bindir}/%{name}
+sed 's|^Exec=.*|Exec=%{name}|' data/io.github.realink.desktop > %{buildroot}%{_datadir}/applications/io.github.realink.desktop
+
+%files
+%{_bindir}/%{name}
+%{_datadir}/%{name}
+%{_datadir}/applications/io.github.realink.desktop
