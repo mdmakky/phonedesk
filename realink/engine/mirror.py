@@ -23,7 +23,7 @@ class App:
 def recent_packages(text, skip=()):
     """Packages from `dumpsys activity recents`, newest first."""
     found = []
-    for package in re.findall(r"realActivity=([\w.]+)/", text):
+    for package in re.findall(r"realActivity=\{?([\w.]+)/", text):
         if package not in found and package not in skip:
             found.append(package)
     return found
