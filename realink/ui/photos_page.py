@@ -52,8 +52,8 @@ class PhotosPage(Gtk.Box):
     def _viewer(self):
         bar = Gtk.Box(spacing=4)
         for icon, tip, action in (("go-previous-symbolic", "Back to photos", self._close),
-                                  ("go-up-symbolic", "Previous photo", lambda: self.view(self.index - 1)),
-                                  ("go-down-symbolic", "Next photo", lambda: self.view(self.index + 1))):
+                                  ("media-skip-backward-symbolic", "Previous photo", lambda: self.view(self.index - 1)),
+                                  ("media-skip-forward-symbolic", "Next photo", lambda: self.view(self.index + 1))):
             bar.append(button(icon, tip, action))
         self.photo_name = Gtk.Label(hexpand=True, xalign=0, ellipsize=3, margin_start=8)
         bar.append(self.photo_name)

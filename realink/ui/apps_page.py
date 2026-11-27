@@ -1,12 +1,18 @@
+import os
 import subprocess
+from pathlib import Path
 import tempfile
 import threading
 
-from gi.repository import GLib
+from gi.repository import Gdk, GLib
 
 from ..engine.bus import EngineError
-from ..engine.mirror import ENABLE, Mirror
+from .. import settings
+from ..autostart import ROOT
+from ..engine.mirror import ENABLE, Mirror, launcher_entry
 from .widgets import Adw, Gtk, label
+
+LAUNCHERS = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "applications"
 
 
 class AppsPage(Gtk.Box):
@@ -52,10 +58,24 @@ class AppsPage(Gtk.Box):
         self.grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START,
                                 max_children_per_line=8, min_children_per_line=3, homogeneous=True)
         self.grid.connect("child-activated", lambda _g, child: self.open_app(child.app))
-        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, child=self.grid)
+        self.recent = []
+        sections = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        self.recent_grid, self.favourite_grid = self._grid(), self._grid()
+        self.recent_title, self.favourite_title, self.all_title = (
+            label("heading", t) for t in ("Recent apps", "Favourites", "All apps"))
+        for w in (self.recent_title, self.recent_grid, self.favourite_title, self.favourite_grid,
+                  self.all_title, self.grid):
+            sections.append(w)
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, child=sections)
         for w in (header, self.status, self.form, self.search, scroll):
             self.append(w)
         self.connect("map", lambda _w: self.serial or self.load())
+
+    def _grid(self):
+        grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START,
+                           max_children_per_line=8, min_children_per_line=3, homogeneous=True)
+        grid.connect("child-activated", lambda _g, child: self.open_app(child.app))
+        return grid
 
     def set_addresses(self, addresses):
         if addresses != self.addresses:
@@ -103,13 +123,13 @@ class AppsPage(Gtk.Box):
                 serial = mirror.serial(addresses)
             if not serial:
                 raise EngineError("The phone has not authorised this computer. Pair it below.")
-            return serial, mirror.apps(serial)
+            return serial, mirror.apps(serial), mirror.recent(serial)
 
         self._background("Looking for the phone…", work, self._loaded)
 
     def _loaded(self, result, error):
         self.form.set_visible(error is not None)
-        self.serial, self.all_apps = result if result else (None, [])
+        self.serial, self.all_apps, self.recent = result if result else (None, [], [])
         self.screen_button.set_sensitive(self.serial is not None)
         self.search.set_visible(bool(self.all_apps))
         self._fill()
@@ -138,23 +158,80 @@ class AppsPage(Gtk.Box):
         self._background("Pairing…", lambda: self.mirror.pair(address, code), done)
 
     def _fill(self):
-        self.grid.remove_all()
         query = self.search.get_text().strip().lower()
-        for app in self.all_apps:
-            if query and query not in app.name.lower():
-                continue
-            face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=4, margin_bottom=4,
-                           width_request=100)
-            if app.package in self.icons:
-                face.append(Gtk.Image(file=str(self.icons[app.package]), pixel_size=48))
-            else:
-                face.append(Adw.Avatar(size=48, text=app.name, show_initials=True))
-            name = Gtk.Label(label=app.name, ellipsize=3, width_request=82, max_width_chars=10)
-            name.add_css_class("caption")
-            face.append(name)
-            child = Gtk.FlowBoxChild(child=face, tooltip_text=app.name)
-            child.app = app
-            self.grid.append(child)
+        by_package = {a.package: a for a in self.all_apps}
+        favourites = [by_package[p] for p in settings.load()["favourites"] if p in by_package]
+        recent = [by_package[p] for p in self.recent if p in by_package][:8]
+        for heading, grid, apps in ((self.recent_title, self.recent_grid, [] if query else recent),
+                                    (self.favourite_title, self.favourite_grid, [] if query else favourites),
+                                    (self.all_title, self.grid, self.all_apps)):
+            grid.remove_all()
+            shown = [a for a in apps if not query or query in a.name.lower()]
+            heading.set_visible(bool(shown) and bool(self.all_apps))
+            for app in shown:
+                grid.append(self._tile(app))
+
+    def _tile(self, app):
+        face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, margin_top=4, margin_bottom=4,
+                       width_request=100)
+        if app.package in self.icons:
+            face.append(Gtk.Image(file=str(self.icons[app.package]), pixel_size=48))
+        else:
+            face.append(Adw.Avatar(size=48, text=app.name, show_initials=True))
+        name = Gtk.Label(label=app.name, ellipsize=3, width_request=82, max_width_chars=10)
+        name.add_css_class("caption")
+        face.append(name)
+        child = Gtk.FlowBoxChild(child=face, tooltip_text=app.name)
+        child.app = app
+        menu = Gtk.GestureClick(button=3)
+        menu.connect("pressed", lambda _g, _n, x, y, c=child: self._menu(c, x, y))
+        child.add_controller(menu)
+        return child
+
+    def _menu(self, child, x, y):
+        app = child.app
+        favourites = settings.load()["favourites"]
+        launcher = LAUNCHERS / f"realink-{app.package}.desktop"
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        popover = Gtk.Popover(child=box, has_arrow=False)
+        popover.set_parent(child)
+        popover.set_pointing_to(Gdk.Rectangle(int(x), int(y), 1, 1))
+        for text, action in (
+                ("Open", lambda: self.open_app(app)),
+                ("Remove from favourites" if app.package in favourites else "Add to favourites",
+                 lambda: self._favourite(app.package)),
+                ("Remove from app launcher" if launcher.exists() else "Add to app launcher",
+                 lambda: self._launcher(app, launcher))):
+            item = Gtk.Button(child=Gtk.Label(label=text, xalign=0))
+            item.add_css_class("flat")
+            item.connect("clicked", lambda _b, a=action: (popover.popdown(), a()))
+            box.append(item)
+        popover.connect("closed", lambda p: GLib.idle_add(p.unparent))
+        popover.popup()
+
+    def _favourite(self, package):
+        values = settings.load()
+        favourites = values["favourites"]
+        values["favourites"] = [p for p in favourites if p != package] if package in favourites \
+            else favourites + [package]
+        try:
+            settings.save(values)
+        except OSError as e:
+            self.toast(f"Could not save: {e}")
+        self._fill()
+
+    def _launcher(self, app, path):
+        try:
+            if path.exists():
+                path.unlink()
+                self.toast(f"{app.name} removed from the app launcher")
+                return
+            icon = self.icons.get(app.package)
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(launcher_entry(app, ROOT, str(icon) if icon else "phone-symbolic"))
+            self.toast(f"{app.name} added to the app launcher")
+        except (OSError, ValueError) as e:
+            self.toast(f"Could not change the app launcher: {e}")
 
     def open_app(self, app):
         """Open one app in its own window, or the whole screen when app is None."""
