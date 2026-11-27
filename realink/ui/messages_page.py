@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from gi.repository import GLib
+from gi.repository import Gdk, Gio, GLib
 
 from ..engine.messages import Messages
 from .widgets import Adw, Gtk, button, clear, dated, row
@@ -19,6 +19,7 @@ class MessagesPage(Gtk.Box):
         self.latest, self.threads = {}, {}  # thread -> newest Message, thread -> {uid: Message}
         self.name_of = lambda number: number
         self.pending, self.watched = False, set()
+        self.wanted = set()  # attachment names to open when they arrive
 
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, width_request=280,
                        margin_top=18, margin_bottom=12, margin_start=16, margin_end=12)
@@ -73,6 +74,7 @@ class MessagesPage(Gtk.Box):
         if device_id not in self.watched:
             self.watched.add(device_id)
             self.messages.on_message(lambda m, d=device_id: d == self.device_id and self._add(m))
+            self.messages.on_attachment(self._attachment_ready)
         self.open(None)
         if self.get_mapped():
             self.load()
@@ -150,8 +152,8 @@ class MessagesPage(Gtk.Box):
         self.heading.set_label(self._title(newest) if newest else "New message")
         for message in sorted(self.threads.get(self.current, {}).values(), key=lambda m: m.date):
             # phone text: plain labels, never markup
-            body = Gtk.Label(label=message.body or "Attachment (open on the phone)", wrap=True,
-                             wrap_mode=2, xalign=0, selectable=True, max_width_chars=42)
+            body = Gtk.Label(label=message.body, wrap=True, wrap_mode=2, xalign=0, selectable=True,
+                             max_width_chars=42, visible=bool(message.body or not message.attachments))
             body.add_css_class("bubble")
             body.add_css_class("theirs" if message.incoming else "mine")
             when = Gtk.Label(label=stamp(message.date))
@@ -160,10 +162,37 @@ class MessagesPage(Gtk.Box):
                           halign=Gtk.Align.START if message.incoming else Gtk.Align.END)
             body.set_halign(box.get_halign())
             when.set_halign(box.get_halign())
+            for attachment in message.attachments:
+                box.append(self._attachment(attachment, box.get_halign()))
             box.append(body)
             box.append(when)
             self.bubbles.append(box)
         GLib.idle_add(self._to_bottom)
+
+    def _attachment(self, attachment, align):
+        face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        try:
+            data = GLib.Bytes.new(GLib.base64_decode(attachment.thumbnail))
+            picture = Gtk.Picture.new_for_paintable(Gdk.Texture.new_from_bytes(data))
+            picture.set_size_request(180, 180)
+            picture.set_content_fit(Gtk.ContentFit.COVER)
+            face.append(picture)
+        except (GLib.Error, TypeError, ValueError):
+            face.append(Gtk.Image(icon_name="mail-attachment-symbolic", pixel_size=32))
+        face.append(Gtk.Label(label=f"Open {attachment.mime.split('/')[0] or 'file'}"))
+        b = Gtk.Button(child=face, halign=align)
+        b.add_css_class("flat")
+        b.connect("clicked", lambda _b: self.guard(self._fetch_attachment, attachment))
+        return b
+
+    def _fetch_attachment(self, attachment):
+        self.wanted.add(attachment.uid)
+        self.messages.request_attachment(attachment)
+
+    def _attachment_ready(self, path, name):
+        if name in self.wanted:  # only open what the user asked for
+            self.wanted.discard(name)
+            Gtk.FileLauncher(file=Gio.File.new_for_path(path)).launch(self.get_root(), None, None)
 
     def _to_bottom(self):
         adjustment = self.scroll.get_vadjustment()

@@ -21,6 +21,13 @@ App icons are optional: run `realink/android/build.sh` once (needs a JDK and the
 
 Closing the window keeps REA Link running so incoming calls raise a desktop notification with Answer and Hang up. Quit from the ⋮ menu. **Start at login** is in the same menu. Run `./install.sh` once, or GNOME may not show the notifications.
 
+**⋮ > Settings** has start at login, new SMS alerts, accent colour and unpair. Picture messages show a preview; click to open. Photo thumbnails are cached in `~/.cache/realink/thumbs`.
+
+## Install as a package
+
+    packaging/build-rpm.sh
+    sudo dnf install ./packaging/dist/realink-*.noarch.rpm
+
 ## Test
 
     python3 -m unittest discover -s tests -v
