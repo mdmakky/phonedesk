@@ -58,8 +58,8 @@ class SidePanel(Gtk.Box):
                                          lambda: self._next_ringer())
         self.play = self._quick("Play or pause phone media", "audio-x-generic-symbolic",
                                 lambda: self.guard(self.features.media_action, "PlayPause"))
-        self.ring = self._quick("Ring my phone", "find-location-symbolic",
-                                lambda: self.guard(self.features.ring))
+        self.companion = None  # our own phone app, preferred when it is connected
+        self.ring = self._quick("Ring my phone", "find-location-symbolic", lambda: self.guard(self._ring))
         self.send_files, self.mirror_screen = send_files, mirror_screen
         self.phone_state = {"dnd": None, "ringer": None}
 
@@ -127,7 +127,8 @@ class SidePanel(Gtk.Box):
             level = ("none", "weak", "ok", "good", "excellent")[signal[0]]
             self.signal_icon.set_from_icon_name(f"network-cellular-signal-{level}-symbolic")
             self.signal_kind.set_label(signal[1])
-        battery = self.features.battery()
+        battery = (self.companion.battery() if self.companion and self.companion.active()
+                   else self.features.battery())
         self.battery_icon.set_visible(battery is not None)
         self.battery.set_label("")
         if battery:
@@ -168,6 +169,12 @@ class SidePanel(Gtk.Box):
     RINGER = {2: ("audio-volume-high-symbolic", "Ringer: sound"),
               1: ("phone-vibrate-symbolic", "Ringer: vibrate"),
               0: ("audio-volume-muted-symbolic", "Ringer: silent")}
+
+    def _ring(self):
+        if self.companion and self.companion.active():
+            self.companion.ring()
+        else:
+            self.features.ring()
 
     def _read_phone_state(self):
         def work(serial):
