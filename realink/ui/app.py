@@ -8,6 +8,7 @@ from ..engine.devices import Devices
 from ..engine.phonebook import name_lookup
 from ..engine.features import Features
 from ..engine.notifications import Notifications
+from .apps_page import AppsPage
 from .calls_page import CallsPage
 from .messages_page import MessagesPage
 from .onboarding import Onboarding
@@ -84,7 +85,8 @@ class App(Adw.Application):
 
     def _main_view(self):
         # shortcut: fixed two columns, add a collapsing layout if narrow screens matter
-        self.side = SidePanel(self.guard, self._choose, self._reload)
+        self.apps = AppsPage(self.toast)
+        self.side = SidePanel(self.guard, self._choose, self._reload, self._mirror)
         self.photos = PhotosPage(self.toast)
         self.badge = Gtk.Label(halign=Gtk.Align.END, valign=Gtk.Align.START, visible=False)
         self.badge.add_css_class("badge")
@@ -101,7 +103,7 @@ class App(Adw.Application):
         self.calls = calls
         for name, icon, child in (
                 ("Calls", "call-start-symbolic", calls), ("Messages", "mail-unread-symbolic", self.messages),
-                ("Photos", "image-x-generic-symbolic", self.photos), ("Apps", "view-app-grid-symbolic", None)):
+                ("Photos", "image-x-generic-symbolic", self.photos), ("Apps", "view-app-grid-symbolic", self.apps)):
             child = child or Adw.StatusPage(title=name, icon_name=icon, description="Coming in a later version")
             pages.add_named(child, name)
             icon_widget = Gtk.Overlay(child=Gtk.Image(icon_name=icon, margin_end=9, margin_top=5,
@@ -173,6 +175,12 @@ class App(Adw.Application):
         box.append(body)
         return box
 
+    def _mirror(self):
+        if self.apps.serial:
+            self.apps.open_app(None)
+        else:
+            self.tabs["Apps"].set_active(True)  # shows how to connect
+
     def _unread(self, count):
         self.badge.set_label(str(min(count, 99)))
         self.badge.set_visible(count > 0)
@@ -216,6 +224,8 @@ class App(Adw.Application):
             self.side.show(self.bus, self.device)
             self.photos.set_device(self.bus, self.device.id)
             self.messages.set_device(self.bus, self.device.id)
+            self.apps.set_addresses(self.devices.addresses(self.device.id))
+            self.apps.set_sensitive(state == "ready")
             self.messages.set_sensitive(state == "ready")
             self.photos.set_sensitive(state == "ready")
             if state == "ready":

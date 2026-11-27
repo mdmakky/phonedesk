@@ -40,6 +40,12 @@ class Devices:
         paired = [d for d in self.list() if d.pair_state == PAIRED]
         return max(paired, key=lambda d: d.reachable, default=None)
 
+    def addresses(self, id):
+        try:
+            return list(self.bus.get(device_path(id), DEVICE, "reachableAddresses"))
+        except EngineError:
+            return []
+
     def _device_call(self, id, method):
         self.bus.call(device_path(id), DEVICE, method)
 
