@@ -35,6 +35,11 @@ class Calls:
         except EngineError:
             return False
 
+    def address(self):
+        for props in self._objects(ROOT, AG).values():
+            return props.get("Address")
+        return None
+
     def list(self):
         return [Call(path, p.get("Name") or p.get("LineIdentification") or "Unknown", p.get("State", ""))
                 for gateway in self._gateways()

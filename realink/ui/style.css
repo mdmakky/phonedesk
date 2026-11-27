@@ -36,3 +36,4 @@ window.rl.dark { background: #1c1c1e; color: #f5f5f7; }
 .rl gridview { background: none; }
 .rl gridview > child { padding: 4px; border-radius: 12px; }
 .rl gridview picture { border-radius: 10px; }
+.rl row.missed .subtitle { color: #e5645a; }
