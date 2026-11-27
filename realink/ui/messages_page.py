@@ -1,0 +1,179 @@
+from datetime import datetime
+
+from gi.repository import GLib
+
+from ..engine.messages import Messages
+from .widgets import Adw, Gtk, button, clear, row
+
+
+def stamp(milliseconds):
+    when = datetime.fromtimestamp(milliseconds / 1000)
+    return when.strftime("%H:%M" if when.date() == datetime.now().date() else "%d-%m-%Y")
+
+
+class MessagesPage(Gtk.Box):
+    def __init__(self, guard):
+        super().__init__()
+        self.guard = guard
+        self.messages, self.device_id, self.current = None, None, None
+        self.latest, self.threads = {}, {}  # thread -> newest Message, thread -> {uid: Message}
+        self.name_of = lambda number: number
+        self.pending, self.watched = False, set()
+
+        left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, width_request=280,
+                       margin_top=18, margin_bottom=12, margin_start=16, margin_end=12)
+        title = Gtk.Label(label="Messages", xalign=0, hexpand=True)
+        title.add_css_class("page-title")
+        header = Gtk.Box()
+        header.append(title)
+        header.append(button("view-refresh-symbolic", "Reload conversations", self.load))
+        header.append(button("list-add-symbolic", "New message", lambda: self.open(None)))
+        self.search = Gtk.SearchEntry(placeholder_text="Search messages")
+        self.search.connect("search-changed", lambda _e: self._render_list())
+        self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START)
+        self.listbox.connect("row-activated", lambda _l, r: self.open(r.thread))
+        scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, child=self.listbox)
+        for w in (header, self.search, scroll):
+            left.append(w)
+
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, hexpand=True,
+                        margin_top=18, margin_bottom=12, margin_start=16, margin_end=16)
+        self.heading = Gtk.Label(xalign=0, ellipsize=3)
+        self.heading.add_css_class("heading")
+        self.number = Gtk.Entry(placeholder_text="To: phone number", input_purpose=Gtk.InputPurpose.PHONE)
+        self.number.update_property([Gtk.AccessibleProperty.LABEL], ["Recipient number"])
+        self.bubbles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, valign=Gtk.Align.END)
+        self.scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER,
+                                         child=self.bubbles)
+        self.entry = Gtk.Entry(placeholder_text="Send a message", hexpand=True)
+        self.entry.update_property([Gtk.AccessibleProperty.LABEL], ["Message text"])
+        self.entry.connect("activate", lambda _e: self._send())
+        compose = Gtk.Box(spacing=8)
+        compose.append(self.entry)
+        compose.append(button("document-send-symbolic", "Send SMS", self._send))
+        for w in (self.heading, self.number, self.scroll, compose):
+            right.append(w)
+        self.thread_view = right
+
+        self.append(left)
+        self.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        self.append(right)
+        self.connect("map", lambda _w: self.load())
+        self.open(None)
+
+    def set_device(self, bus, device_id):
+        if device_id == self.device_id:
+            return
+        self.device_id, self.messages = device_id, Messages(bus, device_id)
+        self.latest, self.threads = {}, {}
+        if device_id not in self.watched:
+            self.watched.add(device_id)
+            self.messages.on_message(lambda m, d=device_id: d == self.device_id and self._add(m))
+        self.open(None)
+        if self.get_mapped():
+            self.load()
+
+    def set_names(self, name_of):
+        self.name_of = name_of
+        self._queue()
+
+    def load(self):
+        if self.messages:
+            self.guard(self._load)
+
+    def _load(self):
+        for message in self.messages.conversations():
+            self._add(message)
+        self.messages.request_all()
+
+    def _add(self, message):
+        self.threads.setdefault(message.thread, {})[message.uid] = message
+        newest = self.latest.get(message.thread)
+        if newest is None or message.date >= newest.date:
+            self.latest[message.thread] = message
+        self._queue()
+
+    def _queue(self):
+        # messages arrive one signal at a time, so redraw once per burst
+        if not self.pending:
+            self.pending = True
+            GLib.timeout_add(150, self._render)
+
+    def _title(self, message):
+        return ", ".join(map(self.name_of, message.numbers)) or "Unknown"
+
+    def _render(self):
+        self.pending = False
+        self._render_list()
+        self._render_thread()
+        return False
+
+    def _render_list(self):
+        query = self.search.get_text().strip().lower()
+        clear(self.listbox)
+        for message in sorted(self.latest.values(), key=lambda m: m.date, reverse=True):
+            title = self._title(message)
+            if query and query not in title.lower() and query not in message.body.lower():
+                continue
+            preview = " ".join(message.body.split()) or "Attachment"
+            r = row(title, f"{stamp(message.date)} · {preview}")
+            r.set_title_lines(1)
+            r.set_subtitle_lines(1)
+            r.add_prefix(Adw.Avatar(size=36, text=title, show_initials=True))
+            r.set_activatable(True)
+            r.thread = message.thread
+            if message.incoming and not message.read:
+                r.add_css_class("unread")
+            if message.thread == self.current:
+                r.add_css_class("current")
+            self.listbox.append(r)
+
+    def open(self, thread):
+        """Show a conversation, or the new-message form when thread is None."""
+        if thread != self.current:
+            self.entry.set_text("")
+        self.current = thread
+        self.number.set_visible(thread is None)
+        if thread is not None:
+            self.guard(self.messages.request_thread, thread)
+        self._render()
+
+    def _render_thread(self):
+        while child := self.bubbles.get_first_child():
+            self.bubbles.remove(child)
+        newest = self.latest.get(self.current)
+        self.heading.set_label(self._title(newest) if newest else "New message")
+        for message in sorted(self.threads.get(self.current, {}).values(), key=lambda m: m.date):
+            # phone text: plain labels, never markup
+            body = Gtk.Label(label=message.body or "Attachment (open on the phone)", wrap=True,
+                             wrap_mode=2, xalign=0, selectable=True, max_width_chars=42)
+            body.add_css_class("bubble")
+            body.add_css_class("theirs" if message.incoming else "mine")
+            when = Gtk.Label(label=stamp(message.date))
+            when.add_css_class("dim")
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2,
+                          halign=Gtk.Align.START if message.incoming else Gtk.Align.END)
+            body.set_halign(box.get_halign())
+            when.set_halign(box.get_halign())
+            box.append(body)
+            box.append(when)
+            self.bubbles.append(box)
+        GLib.idle_add(self._to_bottom)
+
+    def _to_bottom(self):
+        adjustment = self.scroll.get_vadjustment()
+        adjustment.set_value(adjustment.get_upper())
+        return False
+
+    def _send(self):
+        if self.messages:
+            self.guard(self._deliver)
+
+    def _deliver(self):
+        text = self.entry.get_text()
+        if self.current is None:
+            sent = self.messages.send(self.number.get_text(), text)
+        else:
+            sent = self.messages.reply(self.current, text)
+        if sent:  # on failure the typed text stays
+            self.entry.set_text("")

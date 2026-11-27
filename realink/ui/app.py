@@ -5,9 +5,11 @@ from gi.repository import Gdk, Gio, GLib
 from ..engine.bus import Bus, EngineError
 from ..engine.calls import SERVICE as TELEPHONY, Calls
 from ..engine.devices import Devices
+from ..engine.phonebook import name_lookup
 from ..engine.features import Features
 from ..engine.notifications import Notifications
 from .calls_page import CallsPage
+from .messages_page import MessagesPage
 from .onboarding import Onboarding
 from .photos_page import PhotosPage
 from .side_panel import SidePanel
@@ -84,17 +86,19 @@ class App(Adw.Application):
         # shortcut: fixed two columns, add a collapsing layout if narrow screens matter
         self.side = SidePanel(self.guard, self._choose)
         self.photos = PhotosPage(self.toast)
+        self.messages = MessagesPage(self.guard)
         pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, vexpand=True, hexpand=True)
         tabs = Gtk.Box(spacing=26, hexpand=True, margin_start=14)
         self.tabs = {}
         try:
             calls = CallsPage(Calls(Bus(TELEPHONY)), self.guard,
-                              lambda: self.tabs["Calls"].set_active(True))
+                              lambda: self.tabs["Calls"].set_active(True),
+                              lambda contacts: self.messages.set_names(name_lookup(contacts)))
         except EngineError:
             calls = None
         self.calls = calls
         for name, icon, child in (
-                ("Calls", "call-start-symbolic", calls), ("Messages", "mail-unread-symbolic", None),
+                ("Calls", "call-start-symbolic", calls), ("Messages", "mail-unread-symbolic", self.messages),
                 ("Photos", "image-x-generic-symbolic", self.photos), ("Apps", "view-app-grid-symbolic", None)):
             child = child or Adw.StatusPage(title=name, icon_name=icon, description="Coming in a later version")
             pages.add_named(child, name)
@@ -163,6 +167,8 @@ class App(Adw.Application):
             self._watch(self.device.id)
             self.side.show(self.bus, self.device)
             self.photos.set_device(self.bus, self.device.id)
+            self.messages.set_device(self.bus, self.device.id)
+            self.messages.set_sensitive(state == "ready")
             self.photos.set_sensitive(state == "ready")
             if state == "ready":
                 self.photos.load_once()

@@ -37,3 +37,8 @@ window.rl.dark { background: #1c1c1e; color: #f5f5f7; }
 .rl gridview > child { padding: 4px; border-radius: 12px; }
 .rl gridview picture { border-radius: 10px; }
 .rl row.missed .subtitle { color: #e5645a; }
+.rl .bubble { padding: 9px 14px; border-radius: 16px; background: alpha(black, .06); }
+.rl.dark .bubble { background: alpha(white, .09); }
+.rl .bubble.mine, .rl.dark .bubble.mine { background: #e5645a; color: white; }
+.rl row.unread .title { font-weight: 700; }
+.rl row.current, .rl.dark row.current { background: alpha(#e5645a, .22); }
