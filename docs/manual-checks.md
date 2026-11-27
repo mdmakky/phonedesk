@@ -2,7 +2,7 @@
 
 ## Task 0: engine check on the real phone
 
-- Phone model: not recorded yet
+- Phone model: Samsung Galaxy S20 5G
 - Android version: not recorded yet
 
 Install on the PC:
@@ -13,12 +13,18 @@ Installed 2026-11-28: kdeconnectd 26.08.3, android-tools 37.0.0p1, fuse-sshfs 3.
 
 | Check | How | Result |
 |---|---|---|
-| Pairing | `kdeconnect-cli -l`, then `kdeconnect-cli --pair --device <id>` | not run |
-| Ping | `kdeconnect-cli --ping --device <id>` | not run |
-| Notification appears | `busctl --user call org.kde.kdeconnect /modules/kdeconnect/devices/<id>/notifications org.kde.kdeconnect.device.notifications activeNotifications` | not run |
-| Share a file to the phone | `kdeconnect-cli --share <file> --device <id>` | not run |
-| Ring | `kdeconnect-cli --ring --device <id>` | not run |
-| Clipboard PC to phone | `kdeconnect-cli --send-clipboard --device <id>` | not run |
+| Pairing | `kdeconnect-cli -l`, then `kdeconnect-cli --pair --device <id>` | pass, paired and reachable over LAN |
+| Ping | `kdeconnect-cli --ping --device <id>` | sent without error; not yet confirmed on phone |
+| Notification appears | `busctl --user call org.kde.kdeconnect /modules/kdeconnect/devices/<id>/notifications org.kde.kdeconnect.device.notifications activeNotifications` | 0 listed so far; needs a recheck |
+| Share a file to the phone | `kdeconnect-cli --share <file> --device <id>` | sent without error; not yet confirmed on phone |
+| Ring | `kdeconnect-cli --ring --device <id>` | sent without error; not yet confirmed on phone |
+| Clipboard PC to phone | `kdeconnect-cli --send-clipboard --device <id>` | sent without error; not yet confirmed on phone |
 | Clipboard phone to PC | KDE Connect app, "Send clipboard", then paste on PC | not run |
 | Call listed | Pair over Bluetooth, place a call, `busctl --user tree org.pipewire.Telephony` | not run |
 | Call audio | PC speaker and microphone carry the call | not run |
+| Battery | D-Bus `charge` | pass, 86 |
+| Phone storage mount | D-Bus `mountAndWait` | pass, internal storage and SD card |
+
+## Findings
+
+- In kdeconnectd 26.08.3 the D-Bus `sendClipboard` takes no argument. Plan task 3 `send_clipboard(text)` cannot work as written.
