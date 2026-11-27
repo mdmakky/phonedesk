@@ -221,6 +221,7 @@ class App(Adw.Application):
             self.guard(self.setup.refresh)
         elif self.device:
             self._watch(self.device.id)
+            self.side.addresses = self.devices.addresses(self.device.id)
             self.side.show(self.bus, self.device)
             self.photos.set_device(self.bus, self.device.id)
             self.messages.set_device(self.bus, self.device.id)

@@ -69,3 +69,4 @@ window.rl.dark { background: linear-gradient(170deg, #232427, #1f1f20 60%, #2221
 .rl list > row.current { background: alpha(currentColor, .09); }
 .rl .face { min-width: 52px; min-height: 52px; border-radius: 99px; background: alpha(currentColor, .09); }
 .rl .kind.dim { font-size: .9em; }
+.rl .warning-card { border-radius: 6px; background: alpha(#f2b33d, .18); }

@@ -1,5 +1,7 @@
 import subprocess
+import tempfile
 import unittest
+from pathlib import Path
 
 from realink.engine.bus import EngineError
 from realink.engine.mirror import App, Mirror, parse_apps
@@ -69,3 +71,46 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(m.command("S"), ["/opt/s/scrcpy", "--serial=S", "--window-title=Phone screen"])
         with self.assertRaises(EngineError):
             m.command("S", App("x", "bad name"))
+
+
+class IconTest(unittest.TestCase):
+    def test_cached_icons_are_not_fetched_again_and_junk_names_never_reach_the_shell(self):
+        with tempfile.TemporaryDirectory() as d:
+            cache, jar = Path(d, "cache"), Path(d, "icons.jar")
+            cache.mkdir()
+            jar.write_bytes(b"x")
+            (cache / "a.b.png").write_bytes(b"png")
+            run = Runner({"push": "", "shell": "", "pull": ""})
+            found = Mirror("/opt/s", run=run).icons("S", ["a.b", "c.d", "x.y; rm -rf /"], cache, jar)
+            self.assertEqual(found, {"a.b": cache / "a.b.png"})
+            sent = " ".join(" ".join(args) for args, _ in run.calls)
+            self.assertIn("c.d", sent)
+            self.assertNotIn("rm -rf /;", sent)
+            self.assertNotIn("x.y", sent)
+
+    def test_nothing_missing_means_no_phone_traffic(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "a.b.png").write_bytes(b"png")
+            run = Runner({})
+            Mirror("/opt/s", run=run).icons("S", ["a.b"], Path(d), Path(d, "none.jar"))
+            self.assertEqual(run.calls, [])
+
+    def test_missing_helper_gives_no_icons(self):
+        with tempfile.TemporaryDirectory() as d:
+            run = Runner({})
+            self.assertEqual(Mirror("/opt/s", run=run).icons("S", ["a.b"], Path(d), Path(d, "none.jar")), {})
+            self.assertEqual(run.calls, [])
+
+
+class NotificationAccessTest(unittest.TestCase):
+    def test_access_is_read_from_the_listener_list(self):
+        on = "com.a/.B:org.kde.kdeconnect_tp/org.kde.kdeconnect.Plugins.NotificationsPlugin.NotificationReceiver\n"
+        self.assertTrue(mirror(shell=on)[0].has_notification_access("S"))
+        self.assertFalse(mirror(shell="com.a/.B:com.kdeconnect.fake/.C\n")[0].has_notification_access("S"))
+        self.assertFalse(mirror(shell="null\n")[0].has_notification_access("S"))
+
+    def test_open_settings_only_opens_the_screen(self):
+        m, run = mirror(shell="")
+        m.open_notification_settings("S")
+        self.assertEqual(run.calls[0][0], ["-s", "S", "shell", "am", "start", "-a",
+                                           "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS"])
