@@ -1,3 +1,5 @@
+from pathlib import Path
+
 from gi.repository import Gdk, Gio, GLib
 
 from ..engine.bus import Bus, EngineError
@@ -8,7 +10,7 @@ from .onboarding import Onboarding
 from .photos_page import PhotosPage
 from .side_panel import SidePanel
 from .state import view_state
-from .widgets import Adw, Gtk, button
+from .widgets import Adw, Gtk
 
 NO_ENGINE = "KDE Connect service is not available. Install it with: sudo dnf install kdeconnectd"
 
@@ -25,9 +27,16 @@ class App(Adw.Application):
         self.window.present()
         self.refresh()
 
+    def do_shutdown(self):
+        if self.window:
+            # queued thumbnails would otherwise keep the process alive after the window closes
+            self.photos.pool.shutdown(wait=False, cancel_futures=True)
+        Adw.Application.do_shutdown(self)
+
     def _build(self):
         self.window = Adw.ApplicationWindow(application=self, title="REA Link",
                                             default_width=1000, default_height=680)
+        self._style()
         self.toasts = Adw.ToastOverlay()
         self.stack = Gtk.Stack()
         self.stack.add_named(Adw.StatusPage(title="Not available", description=NO_ENGINE,
@@ -53,24 +62,59 @@ class App(Adw.Application):
         view.add_top_bar(header or Adw.HeaderBar())
         return view
 
+    def _style(self):
+        provider = Gtk.CssProvider()
+        provider.load_from_path(str(Path(__file__).with_name("style.css")))
+        Gtk.StyleContext.add_provider_for_display(
+            self.window.get_display(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.window.add_css_class("rl")
+        manager = Adw.StyleManager.get_default()
+
+        def follow(*_):
+            if manager.get_dark():
+                self.window.add_css_class("dark")
+            else:
+                self.window.remove_css_class("dark")
+        manager.connect("notify::dark", follow)
+        follow()
+
     def _main_view(self):
-        self.side = SidePanel(self.guard)
+        # shortcut: fixed two columns, add a collapsing layout if narrow screens matter
+        self.side = SidePanel(self.guard, self._choose, self._clipboard)
         self.photos = PhotosPage(self.toast)
-        tabs = Adw.ViewStack()
+        pages = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, vexpand=True)
+        tabs = Gtk.Box(spacing=30, halign=Gtk.Align.CENTER)
+        first = None
         for name, icon, child in (
                 ("Messages", "mail-unread-symbolic", None), ("Photos", "image-x-generic-symbolic", self.photos),
                 ("Apps", "view-app-grid-symbolic", None), ("Calls", "call-start-symbolic", None)):
-            child = child or Adw.StatusPage(title=name, description="Coming in a later version")
-            tabs.add_titled_with_icon(child, name.lower(), name, icon)
-        header = Adw.HeaderBar(title_widget=Adw.ViewSwitcher(stack=tabs, policy=Adw.ViewSwitcherPolicy.WIDE))
-        self.send_file = button("document-send-symbolic", "Send files to phone", self._choose)
-        self.send_clip = button("edit-paste-symbolic", "Send clipboard text to phone", self._clipboard)
-        header.pack_end(self.send_file)
-        header.pack_end(self.send_clip)
-        split = Adw.NavigationSplitView(min_sidebar_width=300, max_sidebar_width=380)
-        split.set_sidebar(Adw.NavigationPage(title="Phone", child=self._with_header(self.side)))
-        split.set_content(Adw.NavigationPage(title="REA Link", child=self._with_header(tabs, header)))
-        return split
+            child = child or Adw.StatusPage(title=name, icon_name=icon, description="Coming in a later version")
+            pages.add_named(child, name)
+            tab = Gtk.ToggleButton(label=name)
+            tab.add_css_class("tab")
+            tab.connect("toggled", lambda t, n=name: t.get_active() and pages.set_visible_child_name(n))
+            tabs.append(tab)
+            if first:
+                tab.set_group(first)
+            first = first or tab
+            if name == "Photos":
+                photos_tab = tab
+        photos_tab.set_active(True)
+
+        bar = Gtk.CenterBox()
+        bar.set_center_widget(tabs)
+        bar.set_end_widget(Gtk.WindowControls(side=Gtk.PackType.END))
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+        content.add_css_class("card")
+        content.set_overflow(Gtk.Overflow.HIDDEN)
+        content.append(pages)
+        main = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, hexpand=True)
+        main.append(Gtk.WindowHandle(child=bar))
+        main.append(content)
+        box = Gtk.Box(spacing=14, margin_top=14, margin_bottom=14, margin_start=14, margin_end=14)
+        box.append(self.side)
+        box.append(main)
+        return box
 
     def toast(self, text):
         self.toasts.add_toast(Adw.Toast(title=GLib.markup_escape_text(text)))
@@ -101,9 +145,9 @@ class App(Adw.Application):
             self._watch(self.device.id)
             self.side.show(self.bus, self.device)
             self.photos.set_device(self.bus, self.device.id)
-            ready = state == "ready"
-            for widget in (self.send_file, self.send_clip, self.photos):
-                widget.set_sensitive(ready)
+            self.photos.set_sensitive(state == "ready")
+            if state == "ready":
+                self.photos.load_once()
         return False
 
     def _watch(self, device_id):

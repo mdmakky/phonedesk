@@ -36,6 +36,11 @@ class Notifications:
     def dismiss(self, note_id):
         self.bus.call(f"{self.path}/{note_id}", NOTE, "dismiss")
 
+    def clear(self):
+        for note in self.list():
+            if note.dismissable:
+                self.dismiss(note.id)
+
     def reply(self, note_id, message):
         if message.strip():
             self.bus.call(f"{self.path}/{note_id}", NOTE, "sendReply", "(s)", (message,))
