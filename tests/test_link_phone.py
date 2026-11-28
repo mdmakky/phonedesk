@@ -279,3 +279,36 @@ class FilesAndClipboardTest(unittest.TestCase):
             msg("clipboard", text="copied")
             msg("clipboard", text=5)
             self.assertEqual([getattr(x, "name", x) for x in got], ["pic.jpg", "copied"])
+
+
+class StatusTest(unittest.TestCase):
+    def setUp(self):
+        self.server = FakeServer()
+        self.server.up.add("p1")
+        self.c = Companion(self.server)
+        self.c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+
+    def status(self, **fields):
+        self.c.handle("message", {"phone": "p1", "type": "status", **fields})
+
+    def test_values_and_unknowns(self):
+        self.assertEqual((self.c.dnd(), self.c.ringer(), self.c.signal(), self.c.media()), (None, None, None, None))
+        self.status(dnd=True, ringer=1, signal={"bars": 3, "type": "LTE"},
+                    media={"title": "Song", "artist": "Band", "playing": True})
+        self.assertEqual((self.c.dnd(), self.c.ringer()), (True, 1))
+        self.assertEqual(self.c.signal(), (3, "LTE"))
+        self.assertEqual(self.c.media(), ("Song", "Band", True))
+        self.status(dnd="yes", ringer=9, signal={"bars": 7, "type": 1}, media=None)
+        self.assertEqual((self.c.dnd(), self.c.ringer(), self.c.signal(), self.c.media()), (None, None, None, None))
+
+    def test_commands(self):
+        self.c.set_dnd(True)
+        self.c.set_ringer(0)
+        self.c.media_action("Next")
+        with self.assertRaises(ValueError):
+            self.c.set_ringer(5)
+        with self.assertRaises(ValueError):
+            self.c.media_action("Quit")
+        self.assertEqual([m for _, m in self.server.sent], [
+            {"type": "dnd.set", "on": True}, {"type": "ringer.set", "mode": 0},
+            {"type": "media.action", "action": "Next"}])

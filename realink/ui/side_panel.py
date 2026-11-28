@@ -64,7 +64,7 @@ class SidePanel(Gtk.Box):
         self.ringer_button = self._quick("Ringer mode", "audio-volume-high-symbolic",
                                          lambda: self._next_ringer())
         self.play = self._quick("Play or pause phone media", "audio-x-generic-symbolic",
-                                lambda: self.guard(self.features.media_action, "PlayPause"))
+                                lambda: self.guard(self._media, "PlayPause"))
         self.companion = None  # our own phone app, preferred when it is connected
         self.waiting = False  # True while the paired phone app is still connecting
         self.ring = self._quick("Ring my phone", "find-location-symbolic", lambda: self.guard(self._ring))
@@ -77,7 +77,7 @@ class SidePanel(Gtk.Box):
         self.media.append(self.track)
         for icon, tip, action in (("media-skip-backward-symbolic", "Previous", "Previous"),
                                   ("media-skip-forward-symbolic", "Next", "Next")):
-            self.media.append(button(icon, tip, lambda a=action: self.guard(self.features.media_action, a)))
+            self.media.append(button(icon, tip, lambda a=action: self.guard(self._media, a)))
 
         header = Gtk.Box()
         title = label("section-title", "Notifications")
@@ -128,7 +128,7 @@ class SidePanel(Gtk.Box):
             self.warning.set_visible(False)
             self._message("Phone not reachable", "Check both are on the same Wi-Fi.")
             return
-        signal = self.features.signal()
+        signal = self.companion.signal() if own else self.features.signal()
         self.signal_icon.set_visible(signal is not None)
         self.signal_kind.set_visible(signal is not None)
         if signal:
@@ -145,7 +145,7 @@ class SidePanel(Gtk.Box):
             self.battery_icon.set_from_icon_name(f"battery-level-{level}{suffix}-symbolic")
             self.battery.set_label(f"{battery[0]}%")
         self.ring.set_visible(self.features.has("findmyphone"))
-        media = self.features.media()
+        media = self.companion.media() if own else self.features.media()
         self.media.set_visible(bool(media and media[0]))
         playing = bool(media and media[2])
         (self.play.add_css_class if playing else self.play.remove_css_class)("on")
@@ -197,7 +197,16 @@ class SidePanel(Gtk.Box):
         else:
             self.features.ring()
 
+    def _own(self):
+        return self.companion is not None and self.companion.active() is not None
+
+    def _media(self, action):
+        (self.companion if self._own() else self.features).media_action(action)
+
     def _read_phone_state(self):
+        if self._own():  # the phone app reports these itself, no adb needed
+            self._show_phone_state({"dnd": self.companion.dnd(), "ringer": self.companion.ringer()})
+            return
         def work(serial):
             return {"dnd": self.mirror.dnd(serial), "ringer": self.mirror.ringer(serial)}
         self._adb(work, self._show_phone_state)
@@ -219,6 +228,9 @@ class SidePanel(Gtk.Box):
 
     def _toggle_dnd(self):
         on = not self.phone_state["dnd"]
+        if self._own():
+            self.guard(self.companion.set_dnd, on)
+            return
         self._adb(lambda serial: (self.mirror.set_dnd(serial, on), True)[1],
                   lambda ok: ok and self._read_phone_state())
 
@@ -228,6 +240,9 @@ class SidePanel(Gtk.Box):
             self._read_phone_state()
             return
         target = {2: 1, 1: 0, 0: 2}[current]  # sound, vibrate, silent, back to sound
+        if self._own():
+            self.guard(self.companion.set_ringer, target)
+            return
         self._adb(lambda serial: (self.mirror.set_ringer(serial, target), True)[1],
                   lambda ok: ok and self._read_phone_state())
 
