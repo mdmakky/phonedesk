@@ -39,7 +39,8 @@ class SettingsPage(Gtk.Box):
         super().__init__()
         self.on_change, self.on_unpair, self.toast = on_change, on_unpair, toast
         self.values = settings.load()
-        self.device_name = None
+        self.phones, self.current = [], None
+        self.on_use = lambda _phone_id: None
         self.on_pair = lambda: None
 
         back = Gtk.Button(icon_name="go-previous-symbolic", tooltip_text="Back", halign=Gtk.Align.START)
@@ -71,8 +72,9 @@ class SettingsPage(Gtk.Box):
         self.append(content)
         self.nav = nav
 
-    def show_for(self, device_name):
-        self.values, self.device_name = settings.load(), device_name
+    def show_for(self, phones, current):
+        """phones: every paired phone; current: the id of the one in use."""
+        self.values, self.phones, self.current = settings.load(), phones, current
         while child := self.pages.get_first_child():
             self.pages.remove(child)
         for name, build in (("General", self._general), ("Personalization", self._personal),
@@ -150,25 +152,32 @@ class SettingsPage(Gtk.Box):
         page.append(calls)
 
     def _devices(self, page):
-        devices = group("Linked phone")
-        if self.device_name:
+        devices = group("Linked phones")
+        for phone in self.phones:
+            actions = Gtk.Box(spacing=8)
+            if phone["id"] != self.current:
+                use = Gtk.Button(label="Use")
+                use.connect("clicked", lambda _b, i=phone["id"]: self.on_use(i))
+                actions.append(use)
             remove = Gtk.Button(label="Remove")
-            remove.connect("clicked", lambda _b: self._confirm_remove())
-            devices.append(card(self.device_name, "Linked through the PhoneDesk phone app", remove))
-        else:
+            remove.connect("clicked", lambda _b, p=phone: self._confirm_remove(p))
+            actions.append(remove)
+            detail = "In use" if phone["id"] == self.current else "Linked through the PhoneDesk phone app"
+            devices.append(card(phone["name"] or "Phone", detail, actions))
+        if not self.phones:
             devices.append(card("No phone linked", "Install PhoneDesk on the phone, then pair it"))
         pair = Gtk.Button(label="Pair")
         pair.connect("clicked", lambda _b: self.on_pair())
         devices.append(card("Pair a phone", "Shows a code to scan with the PhoneDesk phone app", pair))
         page.append(devices)
 
-    def _confirm_remove(self):
-        ask = Adw.AlertDialog(heading="Remove this phone?",
+    def _confirm_remove(self, phone):
+        ask = Adw.AlertDialog(heading=f"Remove {phone['name'] or 'this phone'}?",
                               body="You will have to pair it again to use PhoneDesk with it.")
         ask.add_response("cancel", "Cancel")
         ask.add_response("remove", "Remove")
         ask.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
-        ask.connect("response", lambda _d, answer: answer == "remove" and self.on_unpair())
+        ask.connect("response", lambda _d, answer: answer == "remove" and self.on_unpair(phone["id"]))
         ask.present(self)
 
     def _about(self, page):

@@ -1,10 +1,11 @@
-def view_state(phones, active):
-    """phones: the paired PhoneDesk phones; active: the connected one or None."""
+def view_state(phones, active, preferred=None):
+    """phones: the paired PhoneDesk phones; active: the connected one or None;
+    preferred: the phone the user picked, shown while nothing is connected."""
     if not phones:
         return "setup", None
     if active and any(p["id"] == active["id"] for p in phones):
         return "ready", active
-    return "offline", phones[0]
+    return "offline", next((p for p in phones if p["id"] == preferred), phones[0])
 
 
 def call_ended(previous, current):

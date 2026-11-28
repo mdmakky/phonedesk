@@ -32,7 +32,7 @@ class Companion:
         self.downloads, self.incoming, self.file_callbacks, self.clip_callbacks = DOWNLOADS, None, [], []
         self.mirror_callbacks, self.note_callbacks, self.shot_callbacks = [], [], []
         self.art_cache = ART_CACHE
-        self.url_callbacks = []
+        self.url_callbacks, self.preferred = [], None
 
     def on_change(self, callback):
         self.callbacks.append(callback)
@@ -170,7 +170,8 @@ class Companion:
             raise EngineError("The PhoneDesk phone app is not connected")
 
     def active(self):
-        return next(iter(self.phones.values()), None)
+        """The phone the user picked when it is connected, else the first connected one."""
+        return self.phones.get(self.preferred) or next(iter(self.phones.values()), None)
 
     def battery(self):
         phone = self.active()

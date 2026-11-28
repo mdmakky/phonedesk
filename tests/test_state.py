@@ -12,6 +12,10 @@ class ViewStateTest(unittest.TestCase):
         self.assertEqual(view_state([s20], {**s20, "battery": 50}), ("ready", {**s20, "battery": 50}))
         # a phone connected but no longer in the list (just removed) is not shown
         self.assertEqual(view_state([], s20), ("setup", None))
+        pixel = {"id": "p2", "name": "Pixel", "model": "G"}
+        self.assertEqual(view_state([s20, pixel], None, preferred="p2"), ("offline", pixel))
+        # the chosen phone is away but another is connected: use the connected one
+        self.assertEqual(view_state([s20, pixel], s20, preferred="p2"), ("ready", s20))
 
 
 class CallEndedTest(unittest.TestCase):

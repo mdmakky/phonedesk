@@ -133,6 +133,7 @@ class App(Adw.Application):
         self.stack.add_named(self._main_view(), "main")
         self._start_link()
         self.settings_page.on_pair = self._pair
+        self.settings_page.on_use = self._use_phone
         self.toasts.set_child(self.stack)
         self.window.set_content(self.toasts)
         drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
@@ -278,7 +279,7 @@ class App(Adw.Application):
         return box
 
     def _settings(self):
-        self.settings_page.show_for(self.phone["name"] if self.phone else None)
+        self.settings_page.show_for(self.pairing.phones() if self.link else [], self.phone["id"] if self.phone else None)
         self.body.set_visible_child_name("settings")
 
     def _apply_settings(self, values):
@@ -299,12 +300,22 @@ class App(Adw.Application):
             Gtk.StyleContext.add_provider_for_display(
                 display, self.accent_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
 
-    def _unpair(self):
-        if self.phone:
-            self.pairing.forget(self.phone["id"])
-            self.link.disconnect(self.phone["id"])  # the phone then hears it is unknown and forgets the PC too
-            self.body.set_visible_child_name("phone")
-            self.queue_refresh()
+    def _unpair(self, phone_id):
+        self.pairing.forget(phone_id)
+        self.link.disconnect(phone_id)  # the phone then hears it is unknown and forgets the PC too
+        self.body.set_visible_child_name("phone")
+        self.queue_refresh()
+
+    def _use_phone(self, phone_id):
+        """Settings › My Devices › Use: switch every page to that phone."""
+        self.companion.preferred = phone_id
+        self._apply_settings({**self.settings, "phone": phone_id})
+        try:
+            settings.save(self.settings)
+        except OSError as e:
+            self.toast(f"Could not save settings: {e}")
+        self.body.set_visible_child_name("phone")
+        self.queue_refresh()
 
     def _note_banner(self, kind, note):
         """A new phone notification as a desktop banner, the way the reference app shows them."""
@@ -450,6 +461,7 @@ class App(Adw.Application):
             GLib.idle_add(lambda: self.toast(f"Phone app link is off: {e}") and False)
             return
         self.companion = Companion(self.link)
+        self.companion.preferred = self.settings["phone"]
         self.companion.on_change(self.queue_refresh)
         self.companion.sms_callbacks.append(self._sms)  # desktop alerts for new SMS
         self.companion.on_note(self._note_banner)
@@ -530,7 +542,8 @@ class App(Adw.Application):
     def refresh(self):
         self.pending = False
         phones = self.pairing.phones() if self.link else []
-        state, self.phone = view_state(phones, self.companion.active() if self.companion else None)
+        state, self.phone = view_state(phones, self.companion.active() if self.companion else None,
+                                       self.settings["phone"])
         self.stack.set_visible_child_name("setup" if state == "setup" else "main")
         if self.phone:
             own = state == "ready"
