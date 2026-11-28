@@ -38,7 +38,8 @@ class Companion:
     def handle(self, kind, data):
         """Feed server events here, on the UI thread."""
         if kind == "online":
-            self.phones[data["id"]] = {**data, "battery": None, "notes": {}, "access": None, "photos": []}
+            self.phones[data["id"]] = {**data, "battery": None, "notes": {}, "access": None, "photos": [],
+                                       "status": {}}
         elif kind == "offline":
             self.phones.pop(data.get("id"), None)
             self.latest.clear()
@@ -58,6 +59,8 @@ class Companion:
                 self._add_note(phone, data)
             elif kind == "notification.removed":
                 phone["notes"].pop(data.get("id"), None)
+            elif kind == "status":
+                phone["status"] = _status(data)
             elif kind == "notifications.access" and isinstance(data.get("granted"), bool):
                 phone["access"] = data["granted"]
             elif kind in ("sms.conversations", "sms.thread", "sms.changed"):
@@ -133,6 +136,35 @@ class Companion:
     def ring(self):
         self.send({"type": "ring"})
 
+    def _status(self, key):
+        phone = self.active()
+        return phone["status"].get(key) if phone else None
+
+    def dnd(self):
+        return self._status("dnd")
+
+    def ringer(self):
+        return self._status("ringer")
+
+    def signal(self):
+        return self._status("signal")
+
+    def media(self):
+        return self._status("media")
+
+    def set_dnd(self, on):
+        self.send({"type": "dnd.set", "on": bool(on)})
+
+    def set_ringer(self, mode):
+        if mode not in (0, 1, 2):
+            raise ValueError(mode)
+        self.send({"type": "ringer.set", "mode": mode})
+
+    def media_action(self, action):
+        if action not in ("PlayPause", "Next", "Previous"):
+            raise ValueError(action)
+        self.send({"type": "media.action", "action": action})
+
     def _file(self, kind, data):
         if self.incoming is None or self.incoming.folder != self.downloads:
             self.incoming = Incoming(self.downloads)
@@ -170,6 +202,22 @@ class Companion:
         if not self.book_ready.wait(timeout):
             raise EngineError("The phone did not send its contacts and calls")
         return self.book
+
+
+def _status(data):
+    """Phone state in the shapes the side panel already uses; anything malformed becomes unknown."""
+    out = {}
+    if isinstance(data.get("dnd"), bool):
+        out["dnd"] = data["dnd"]
+    if data.get("ringer") in (0, 1, 2) and not isinstance(data.get("ringer"), bool):
+        out["ringer"] = data["ringer"]
+    signal = data.get("signal")
+    if isinstance(signal, dict) and signal.get("bars") in range(5) and isinstance(signal.get("type"), str):
+        out["signal"] = (signal["bars"], signal["type"])
+    media = data.get("media")
+    if isinstance(media, dict) and isinstance(media.get("title"), str) and isinstance(media.get("playing"), bool):
+        out["media"] = (media["title"][:200], str(media.get("artist") or "")[:200], media["playing"])
+    return out
 
 
 def _message(item):
