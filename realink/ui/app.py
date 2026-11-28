@@ -8,7 +8,7 @@ from gi.repository import Gdk, Gio, GLib
 from .. import settings
 from ..engine.bus import Bus, EngineError
 from ..engine.calls import SERVICE as TELEPHONY, Calls
-from ..engine.phone import Companion, CompanionMessages, CompanionPhotos, send_clipboard, send_files
+from ..engine.phone import ICON_CACHE, Companion, CompanionMessages, CompanionPhotos, _icon_file, send_clipboard, send_files
 from ..link.announce import announce
 from ..link.identity import ensure_identity
 from ..link.pairing import Pairing
@@ -300,9 +300,27 @@ class App(Adw.Application):
             self.body.set_visible_child_name("phone")
             self.queue_refresh()
 
+    def _note_banner(self, kind, note):
+        """A new phone notification as a desktop banner, the way the reference app shows them."""
+        banner_id = f"note-{note['id']}"
+        if kind == "removed":
+            self.withdraw_notification(banner_id)
+            return
+        if not self.settings["note_alerts"] or self.window.is_active() or note["app"] in settings.load()["muted"]:
+            return
+        banner = Gio.Notification.new(": ".join(filter(None, (note["app"], note["title"]))) or "Phone notification")
+        banner.set_body(" ".join(note["text"].split())[:200] or None)
+        icon = _icon_file(note["icon"], ICON_CACHE)
+        if icon:
+            banner.set_icon(Gio.FileIcon.new(Gio.File.new_for_path(icon)))
+        banner.set_default_action("app.show")
+        self.send_notification(banner_id, banner)
+
     def _sms(self, message):
         if not is_new_sms(message, self.started_ms, self.alerted):
             return
+        if self.settings["note_alerts"] and self.companion.notification_access():
+            return  # the phone's own message notification already raised a banner
         if not self.settings["sms_alerts"] or self.window.is_active():
             return
         note = Gio.Notification.new(", ".join(map(self.name_of, message.numbers)) or "New message")
@@ -358,6 +376,7 @@ class App(Adw.Application):
         self.companion = Companion(self.link)
         self.companion.on_change(self.queue_refresh)
         self.companion.sms_callbacks.append(self._sms)  # desktop alerts for new SMS
+        self.companion.on_note(self._note_banner)
         self.companion.on_file(lambda path: self.toast(f"Received {path.name} in Downloads"))
         self.companion.on_clipboard(self._phone_clipboard)
         self.apps.companion, self.apps.show_screen = self.companion, self._mirror

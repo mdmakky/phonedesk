@@ -5,7 +5,7 @@ from pathlib import Path
 
 ACCENTS = {"system": None, "coral": "#e5645a", "blue": "#0071e3", "green": "#2e8b57"}
 THEMES = ("system", "light", "dark")
-DEFAULTS = {"accent": "system", "sms_alerts": True, "theme": "system", "muted": {}, "favourites": []}
+DEFAULTS = {"accent": "system", "sms_alerts": True, "note_alerts": True, "theme": "system", "muted": {}, "favourites": []}
 
 
 def _path():
@@ -27,8 +27,9 @@ def load(path=None):
             values["favourites"] = [p for p in favourites if isinstance(p, str)]
         if stored.get("theme") in THEMES:
             values["theme"] = stored["theme"]
-        if isinstance(stored.get("sms_alerts"), bool):
-            values["sms_alerts"] = stored["sms_alerts"]
+        for key in ("sms_alerts", "note_alerts"):
+            if isinstance(stored.get(key), bool):
+                values[key] = stored[key]
     except (OSError, ValueError, AttributeError):
         pass  # missing or damaged file falls back to the defaults
     return values
