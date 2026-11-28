@@ -9,7 +9,13 @@ from ..engine.bus import EngineError
 from ..engine.features import Features
 from ..engine.mirror import Mirror
 from ..engine.notifications import Notifications
+from ..engine.phone import CompanionNotifications
 from .widgets import Gtk, button, clear, label, row
+
+
+KDE_ACCESS_OFF = ("Notification access is off for KDE Connect on the phone, "
+                  "so nothing can show up here. After allowing it, close KDE Connect on the "
+                  "phone and open it again.")
 
 
 class SidePanel(Gtk.Box):
@@ -86,9 +92,7 @@ class SidePanel(Gtk.Box):
         self.warning = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, visible=False)
         self.warning.add_css_class("note-card")
         self.warning.add_css_class("warning-card")
-        text = label("body", "Notification access is off for KDE Connect on the phone, "
-                             "so nothing can show up here. After allowing it, close KDE Connect on the "
-                             "phone and open it again.")
+        text = self.warning_text = label("body", KDE_ACCESS_OFF)
         self.open_setting = Gtk.Button(label="Open that setting on the phone", halign=Gtk.Align.START)
         self.open_setting.add_css_class("link-action")
         self.open_setting.connect("clicked", lambda _b: self._open_setting())
@@ -107,7 +111,9 @@ class SidePanel(Gtk.Box):
 
     def show(self, bus, device):
         self.features = Features(bus, device.id)
-        self.notes = Notifications(bus, device.id)
+        own = self.companion is not None and self.companion.active() is not None
+        # our own phone app wins; KDE Connect only fills in while it is not connected
+        self.notes = CompanionNotifications(self.companion) if own else Notifications(bus, device.id)
         self.name.set_label(device.name)
         online = device.reachable
         self.actions.set_sensitive(online)
@@ -143,11 +149,20 @@ class SidePanel(Gtk.Box):
         (self.play.add_css_class if playing else self.play.remove_css_class)("on")
         if media:
             self.track.set_label(" · ".join(filter(None, media[:2])))
-        if not self.features.has("notifications"):
+        if own:
+            off = self.companion.notification_access() is False
+            self.warning_text.set_label("Notification access is off for REA Link on the phone. "
+                                        "Open REA Link on the phone and allow it.")
+            self.open_setting.set_visible(False)
+            self.warning.set_visible(off)
+        elif not self.features.has("notifications"):
             self._message("Notifications are off", "Allow notification access for KDE Connect on the phone.")
             return
         self.guard(self._fill)
-        self._check_access()
+        if not own:
+            self.warning_text.set_label(KDE_ACCESS_OFF)
+            self.open_setting.set_visible(True)
+            self._check_access()
         self._read_phone_state()
 
     def _adb(self, work, done=lambda _result: None):
