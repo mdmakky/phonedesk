@@ -11,8 +11,11 @@ from datetime import datetime
 from .messages import Message, clean_number
 from .notifications import Note
 from .phonebook import Entry
+from ..link.transfer import CHUNK, Incoming, chunks, new_id
 
 ICON_CACHE = Path.home() / ".cache/realink/notify-icons"
+PHOTO_CACHE = Path.home() / ".cache/realink/phone-photos"
+DOWNLOADS = Path.home() / "Downloads"
 LIMIT = 4000
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
@@ -22,6 +25,8 @@ class Companion:
         self.server, self.phones, self.callbacks = server, {}, []
         self.sms_callbacks, self.latest = [], {}  # thread -> newest Message
         self.book, self.book_ready = None, threading.Event()
+        self.waiters = {}  # (reply type, id) -> [Event, reply]
+        self.downloads, self.incoming, self.file_callbacks, self.clip_callbacks = DOWNLOADS, None, [], []
 
     def on_change(self, callback):
         self.callbacks.append(callback)
@@ -33,7 +38,7 @@ class Companion:
     def handle(self, kind, data):
         """Feed server events here, on the UI thread."""
         if kind == "online":
-            self.phones[data["id"]] = {**data, "battery": None, "notes": {}, "access": None}
+            self.phones[data["id"]] = {**data, "battery": None, "notes": {}, "access": None, "photos": []}
         elif kind == "offline":
             self.phones.pop(data.get("id"), None)
             self.latest.clear()
@@ -63,6 +68,27 @@ class Companion:
                     for callback in self.sms_callbacks:
                         callback(message)
                 return  # the pages listen to messages themselves
+            elif kind in ("photo.thumb", "photo.full"):
+                waiter = self.waiters.get((kind, data.get("id")))
+                if waiter:
+                    waiter[1] = data
+                    waiter[0].set()
+                return
+            elif kind == "photos" and isinstance(data.get("items"), list):
+                phone["photos"] = [p for p in data["items"] if isinstance(p, dict) and isinstance(p.get("id"), int)
+                                   and isinstance(p.get("date"), int)]
+                waiter = self.waiters.get(("photos", None))
+                if waiter:
+                    waiter[1] = data
+                    waiter[0].set()
+            elif kind in ("file.begin", "file.chunk", "file.end"):
+                self._file(kind, data)
+                return
+            elif kind == "clipboard":
+                if isinstance(data.get("text"), str):
+                    for callback in self.clip_callbacks:
+                        callback(data["text"][:1024 * 1024])
+                return
             elif kind == "phonebook":
                 self.book = (_entries(data.get("contacts"), contact=True), _entries(data.get("calls")))
                 self.book_ready.set()
@@ -106,6 +132,36 @@ class Companion:
 
     def ring(self):
         self.send({"type": "ring"})
+
+    def _file(self, kind, data):
+        if self.incoming is None or self.incoming.folder != self.downloads:
+            self.incoming = Incoming(self.downloads)
+        if kind == "file.begin":
+            self.incoming.begin(data.get("id"), data.get("name"), data.get("size"))
+        elif kind == "file.chunk":
+            self.incoming.chunk(data.get("id"), data.get("data"))
+        else:
+            path = self.incoming.end(data.get("id"))
+            if path:
+                for callback in self.file_callbacks:
+                    callback(path)
+
+    def on_file(self, callback):
+        self.file_callbacks.append(callback)
+
+    def on_clipboard(self, callback):
+        self.clip_callbacks.append(callback)
+
+    def ask(self, message, reply_type, reply_id, timeout):
+        """Send and wait for the matching reply. Blocks: call it off the UI thread."""
+        waiter = self.waiters[(reply_type, reply_id)] = [threading.Event(), None]
+        try:
+            self.send(message)
+            if not waiter[0].wait(timeout):
+                raise EngineError("The phone did not answer")
+            return waiter[1]
+        finally:
+            self.waiters.pop((reply_type, reply_id), None)
 
     def phonebook(self, timeout=20):
         """(contacts, call history) from the phone. Blocks: call it off the UI thread."""
@@ -235,3 +291,63 @@ class CompanionNotifications:
 
     def on_change(self, callback):
         self.companion.on_change(callback)
+
+
+class CompanionPhotos:
+    """Recent phone photos. Thumbnails and originals are cached in a private folder."""
+
+    def __init__(self, companion, cache=PHOTO_CACHE):
+        self.companion, self.cache = companion, Path(cache)
+
+    def request(self, count=100):
+        self.companion.send({"type": "photos.request", "count": min(count, 200)})
+
+    def fetch(self, count=100, timeout=20):
+        """Ask for the newest photos and wait for the list. Blocks."""
+        self.companion.ask({"type": "photos.request", "count": min(count, 200)}, "photos", None, timeout)
+        return self.items()
+
+    def items(self):
+        phone = self.companion.active()
+        return phone["photos"] if phone else []
+
+    def _fetch(self, kind, photo_id, timeout):
+        name = f"{kind}-{photo_id}.jpg"
+        path = self.cache / name
+        if path.is_file():
+            return str(path)
+        reply = self.companion.ask({"type": f"photo.{kind}.request", "id": photo_id}, f"photo.{kind}", photo_id, timeout)
+        if reply.get("error"):
+            raise EngineError(str(reply["error"]))
+        try:
+            data = base64.b64decode(reply.get("data") or "", validate=True)
+        except (binascii.Error, ValueError) as e:
+            raise EngineError("The phone sent a damaged picture") from e
+        self.cache.mkdir(parents=True, exist_ok=True, mode=0o700)
+        part = path.with_suffix(".part")
+        part.write_bytes(data)
+        part.chmod(0o600)
+        part.rename(path)
+        return str(path)
+
+    def thumbnail(self, photo_id, timeout=15):
+        return self._fetch("thumb", photo_id, timeout)
+
+    def full(self, photo_id, timeout=60):
+        return self._fetch("full", photo_id, timeout)
+
+
+def send_files(companion, paths):
+    """Blocks while sending: call it off the UI thread."""
+    for path in map(Path, paths):
+        data = path.read_bytes()  # shortcut: whole file in memory, stream it if multi-GB files matter
+        tid = new_id()
+        companion.send({"type": "file.begin", "id": tid, "name": path.name, "size": len(data)})
+        for message in chunks(data, tid, CHUNK):
+            companion.send(message)
+        companion.send({"type": "file.end", "id": tid})
+
+
+def send_clipboard(companion, text):
+    if text:
+        companion.send({"type": "clipboard", "text": text[:1024 * 1024]})

@@ -23,6 +23,7 @@ class LinkServer:
         self.identity, self.pairing, self.on_event = identity, pairing, on_event
         self.host, self.port = host, port
         self.links, self.lock, self.listener = {}, threading.Lock(), None
+        self.send_lock = threading.Lock()  # file chunks and messages from several threads must not interleave
 
     def start(self):
         self.context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -49,7 +50,9 @@ class LinkServer:
         if conn is None:
             return False
         try:
-            conn.sendall(encode(message))
+            frame = encode(message)
+            with self.send_lock:
+                conn.sendall(frame)
             return True
         except OSError:
             return False
