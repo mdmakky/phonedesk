@@ -46,8 +46,10 @@ class ServerTest(unittest.TestCase):
         self.identity = ensure_identity(Path(self.dir.name))
         self.pairing = Pairing(Path(self.dir.name, "phones.json"))
         self.events = queue.Queue()
+        self.video = queue.Queue()
         self.server = LinkServer(self.identity, self.pairing, lambda kind, data: self.events.put((kind, data)),
-                                 port=0, host="127.0.0.1")
+                                 port=0, host="127.0.0.1",
+                                 on_video=lambda phone, packets: self.video.put((phone, packets)))
         self.server.start()
 
     def tearDown(self):
@@ -122,3 +124,25 @@ class ServerTest(unittest.TestCase):
             kinds.append(self.events.get()[0])
         self.assertNotIn("offline", kinds)
         self.assertEqual(self.server.connected(), {"p1"})
+
+    def test_video_connection_hands_over_to_binary_packets(self):
+        import struct
+        token = self.paired_token()
+        v = self.client()
+        v.send({"type": "video.hello", "token": token, "id": "p1", "width": 1080, "height": 2400})
+        self.assertEqual(v.receive()["type"], "video.ok")
+        self.assertEqual(self.video.get(timeout=5), ("p1", {"width": 1080, "height": 2400}))
+        body = b"\x00\x00\x00\x01\x67"
+        v.sock.sendall(struct.pack(">IQB", 9 + len(body), 42, 1) + body)
+        self.assertEqual(self.video.get(timeout=5), ("p1", [(42, 1, body)]))
+        v.close()
+        self.assertEqual(self.video.get(timeout=5), ("p1", None))
+        self.assertEqual(self.server.connected(), set())  # a video link is not the phone's main link
+
+    def test_video_connection_with_a_wrong_token_is_refused(self):
+        self.paired_token()
+        v = self.client()
+        v.send({"type": "video.hello", "token": "0" * 64, "id": "p1", "width": 1, "height": 1})
+        self.assertEqual(v.receive()["type"], "video.denied")
+        self.assertIsNone(v.receive())
+        self.assertTrue(self.video.empty())

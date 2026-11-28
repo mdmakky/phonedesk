@@ -27,6 +27,7 @@ class Companion:
         self.book, self.book_ready = None, threading.Event()
         self.waiters = {}  # (reply type, id) -> [Event, reply]
         self.downloads, self.incoming, self.file_callbacks, self.clip_callbacks = DOWNLOADS, None, [], []
+        self.mirror_callbacks = []
 
     def on_change(self, callback):
         self.callbacks.append(callback)
@@ -91,6 +92,17 @@ class Companion:
                 if isinstance(data.get("text"), str):
                     for callback in self.clip_callbacks:
                         callback(data["text"][:1024 * 1024])
+                return
+            elif kind == "apps":
+                waiter = self.waiters.get(("apps", None))
+                if waiter:
+                    waiter[1] = data
+                    waiter[0].set()
+                return
+            elif kind == "mirror.stopped":
+                reason = data.get("reason")
+                for callback in self.mirror_callbacks:
+                    callback(reason if isinstance(reason, str) else "")
                 return
             elif kind == "phonebook":
                 self.book = (_entries(data.get("contacts"), contact=True), _entries(data.get("calls")))
@@ -165,6 +177,54 @@ class Companion:
             raise ValueError(action)
         self.send({"type": "media.action", "action": action})
 
+    def mirror_start(self, max_side=1280, fps=30):
+        """The phone asks its user for consent, then opens the video connection to LinkServer."""
+        self.send({"type": "mirror.start", "max": max_side, "fps": fps})
+
+    def mirror_stop(self):
+        self.send({"type": "mirror.stop"})
+
+    def on_mirror_stopped(self, callback):
+        """callback(reason): the phone ended mirroring or its user declined it."""
+        self.mirror_callbacks.append(callback)
+
+    def tap(self, x, y):
+        self.send({"type": "input.tap", "x": _unit(x), "y": _unit(y)})
+
+    def long_press(self, x, y):
+        self.send({"type": "input.long", "x": _unit(x), "y": _unit(y)})
+
+    def swipe(self, x1, y1, x2, y2, ms):
+        self.send({"type": "input.swipe", "x1": _unit(x1), "y1": _unit(y1), "x2": _unit(x2), "y2": _unit(y2),
+                   "ms": max(1, min(int(ms), 5000))})
+
+    def key(self, name):
+        if name not in KEYS:
+            raise ValueError(name)
+        self.send({"type": "input.key", "key": name})
+
+    def type_text(self, text):
+        if text:
+            self.send({"type": "input.text", "text": str(text)[:1000]})
+
+    def apps(self, timeout=20):
+        """[(package, name, png bytes or None)] launchable on the phone. Blocks: call it off the UI thread."""
+        reply = self.ask({"type": "apps.request"}, "apps", None, timeout)
+        out = []
+        for item in reply.get("items") or []:
+            if not isinstance(item, dict) or not isinstance(item.get("package"), str):
+                continue
+            try:
+                icon = base64.b64decode(item.get("icon") or "", validate=True)
+            except (binascii.Error, ValueError):
+                icon = b""
+            out.append((item["package"], str(item.get("name") or item["package"]),
+                        icon if icon.startswith(PNG_MAGIC) else None))
+        return out
+
+    def open_app(self, package):
+        self.send({"type": "app.open", "package": package})
+
     def _file(self, kind, data):
         if self.incoming is None or self.incoming.folder != self.downloads:
             self.incoming = Incoming(self.downloads)
@@ -202,6 +262,13 @@ class Companion:
         if not self.book_ready.wait(timeout):
             raise EngineError("The phone did not send its contacts and calls")
         return self.book
+
+
+KEYS = ("back", "home", "recents", "enter", "backspace")
+
+
+def _unit(value):
+    return round(min(max(float(value), 0.0), 1.0), 4)
 
 
 def _status(data):
