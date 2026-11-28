@@ -112,7 +112,7 @@ class App(Adw.Application):
         Adw.Application.do_shutdown(self)
 
     def _build(self):
-        self.window = Adw.ApplicationWindow(application=self, title="REA Link",
+        self.window = Adw.ApplicationWindow(application=self, title="PhoneDesk",
                                             default_width=1280, default_height=800)
         self._style()
         self._apply_settings(self.settings)
@@ -127,8 +127,8 @@ class App(Adw.Application):
         except EngineError:
             pass
         self.setup = Onboarding(self.devices, self.guard)
-        pair = Adw.PreferencesGroup(title="Or use the REA Link phone app",
-                                    description="No KDE Connect needed. Install REA Link on the phone, then scan a code.")
+        pair = Adw.PreferencesGroup(title="Or use the PhoneDesk phone app",
+                                    description="No KDE Connect needed. Install PhoneDesk on the phone, then scan a code.")
         start = Gtk.Button(label="Show pairing code", halign=Gtk.Align.START)
         start.add_css_class("suggested-action")
         start.connect("clicked", lambda _b: self._pair())
@@ -236,7 +236,7 @@ class App(Adw.Application):
         options.add_css_class("flat")
         options.connect("clicked", lambda _b: (popover.popdown(), self._settings()))
         choices.append(options)
-        close = Gtk.Button(child=Gtk.Label(label="Quit REA Link", xalign=0))
+        close = Gtk.Button(child=Gtk.Label(label="Quit PhoneDesk", xalign=0))
         close.add_css_class("flat")
         close.connect("clicked", lambda _b: self.quit())
         choices.append(close)
@@ -259,7 +259,7 @@ class App(Adw.Application):
 
         title = Gtk.Box(spacing=8, margin_start=14, hexpand=True)
         title.append(Gtk.Image(icon_name="phone-symbolic"))
-        name = Gtk.Label(label="REA Link")
+        name = Gtk.Label(label="PhoneDesk")
         name.add_css_class("app-name")
         title.append(name)
         titlebar = Gtk.Box(margin_top=4, margin_end=6, margin_bottom=2)
@@ -351,7 +351,7 @@ class App(Adw.Application):
         self.side.companion = self.companion
         try:
             self.withdraw = announce(Bus("org.freedesktop.Avahi", system=True),
-                                     f"REA Link on {GLib.get_host_name()}", self.link.port)
+                                     f"PhoneDesk on {GLib.get_host_name()}", self.link.port)
         except EngineError:
             pass  # phones can still use the address in the QR code
 

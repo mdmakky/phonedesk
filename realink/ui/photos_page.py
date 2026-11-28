@@ -235,7 +235,7 @@ class PhotosPage(Gtk.Box):
             files = [Gio.File.new_for_path(str(p)) for p in photos]
         self.store.splice(0, self.store.get_n_items(), files)
         if error:
-            where = "REA Link" if self.source else "KDE Connect"
+            where = "PhoneDesk" if self.source else "KDE Connect"
             self.status.set_label(f"{error}. Allow photo access for {where} on the phone.")
         else:
             now = datetime.now().strftime("%d-%m-%Y at %H:%M")

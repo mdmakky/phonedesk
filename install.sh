@@ -1,5 +1,5 @@
 #!/bin/sh
-# Adds REA Link to the app launcher, running from this checkout.
+# Adds PhoneDesk to the app launcher, running from this checkout.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 dest="${XDG_DATA_HOME:-$HOME/.local/share}/applications"

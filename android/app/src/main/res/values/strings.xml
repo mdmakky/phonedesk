@@ -1,0 +1,4 @@
+<resources>
+    <!-- the product name is not final; change it here only -->
+    <string name="app_name">PhoneDesk</string>
+</resources>

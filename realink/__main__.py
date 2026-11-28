@@ -20,7 +20,7 @@ def open_app(package):
             raise EngineError("Phone not reachable over Wireless debugging")
         command = mirror.command(serial, App(package, package))
     except EngineError as e:
-        print(f"REA Link: {e}", file=sys.stderr)
+        print(f"PhoneDesk: {e}", file=sys.stderr)
         return 1
     os.execv(command[0], command)
 

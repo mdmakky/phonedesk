@@ -1,4 +1,4 @@
-"""Start REA Link hidden at login, through the standard XDG autostart folder."""
+"""Start PhoneDesk hidden at login, through the standard XDG autostart folder."""
 import os
 from pathlib import Path
 
@@ -21,6 +21,6 @@ def set_enabled(on, folder=None, root=ROOT):
         return
     folder.mkdir(parents=True, exist_ok=True)
     (folder / FILE).write_text(
-        "[Desktop Entry]\nType=Application\nName=REA Link\n"
+        "[Desktop Entry]\nType=Application\nName=PhoneDesk\n"
         f'Exec=env "PYTHONPATH={root}" python3 -m realink --background\n'
         "Icon=phone-symbolic\nTerminal=false\n")

@@ -1,9 +1,11 @@
 package io.github.realink
 
 import android.Manifest
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -13,48 +15,79 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.Spring
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.journeyapps.barcodescanner.ScanContract
 import com.journeyapps.barcodescanner.ScanOptions
+import kotlinx.coroutines.launch
 import kotlin.concurrent.thread
-import kotlin.math.PI
-
-/** apple-design: critically damped spring with a 0.35 s response; fades only when motion is reduced. */
-private fun response(seconds: Float) = ((2 * PI / seconds) * (2 * PI / seconds)).toFloat()
 
 class MainActivity : ComponentActivity() {
     private lateinit var store: Store
     private var message by mutableStateOf<String?>(null)
     private var busy by mutableStateOf(false)
+    private val snackbar = SnackbarHostState()
 
     private val scan = registerForActivityResult(ScanContract()) { result ->
         val offer = result.contents?.let(::parseOffer)
-        if (result.contents != null && offer == null) message = "That is not a REA Link pairing code."
+        if (result.contents != null && offer == null) message = "That is not a pairing code from the PC app."
         if (offer != null) {
             busy = true
             thread {
@@ -67,10 +100,12 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
-
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    private val phoneData = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+    private val runtime = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         if (store.paired) LinkService.start(this)  // pick up the new permissions
+    }
+    private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) send(uris)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,150 +113,247 @@ class MainActivity : ComponentActivity() {
         store = Store(this)
         enableEdgeToEdge()
         if (store.paired) LinkService.start(this)
-        val reduceMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         setContent {
-            MaterialTheme(colorScheme = if (androidx.compose.foundation.isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
-                Surface(Modifier.fillMaxSize()) {
-                    val status by LinkState.status.collectAsState()
-                    Screen(status, reduceMotion)
+            val dark = isSystemInDarkTheme()
+            val context = LocalContext.current
+            val glass = remember(dark) { glassColors(context, dark) }
+            CompositionLocalProvider(LocalGlass provides glass, LocalReduceMotion provides reduceMotion(context)) {
+                MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = glass.accent) else lightColorScheme(primary = glass.accent)) {
+                    Box(Modifier.fillMaxSize().background(glass.scrim)) {
+                        val status by LinkState.status.collectAsState()
+                        Screen(status)
+                        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).safeDrawingPadding())
+                    }
                 }
             }
         }
     }
 
-    private fun startScan() {
-        message = null
-        scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
-            .setPrompt("Scan the code shown by REA Link on your PC").setBeepEnabled(false)
-            .setOrientationLocked(false))
+    private fun send(uris: List<Uri>) {
+        if (Bridge.link == null) return show("Not connected to your PC")
+        show("Sending ${uris.size} file(s) to ${store.pcName}…")
+        val app = applicationContext
+        thread { uris.forEach { runCatching { PhoneFiles.sendUri(app, it) } } }
+    }
+
+    private fun pasteToPc() {
+        if (Bridge.link == null) return show("Not connected to your PC")
+        // apps in the foreground may read the clipboard, so this works only from this screen
+        val text = getSystemService(ClipboardManager::class.java).primaryClip?.getItemAt(0)?.coerceToText(this)?.toString()
+        if (text.isNullOrEmpty()) return show("The clipboard has no text")
+        Bridge.send(msg("clipboard", "text" to text.take(1024 * 1024)))
+        show("Copied to ${store.pcName}")
+    }
+
+    private var pending by mutableStateOf<String?>(null)
+    private fun show(text: String) { pending = text }
+
+    private fun ask(step: Steps.Step) = when (step.id) {
+        "notify" -> if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS) else Unit
+        "listener" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        "data" -> runtime.launch(PhoneData.PERMISSIONS)
+        "photos" -> runtime.launch(arrayOf(PhoneFiles.PHOTO_PERMISSION))
+        "dnd" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        "battery" -> @Suppress("BatteryLife") startActivity(
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        else -> Unit
+    }
+
+    private fun granted(): Map<String, Boolean> = mapOf(
+        "notify" to (Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED),
+        "listener" to NotificationBridge.granted(this),
+        "data" to PhoneData.granted(this),
+        "photos" to PhoneFiles.photosAllowed(this),
+        "dnd" to PhoneStatus.dndAllowed(this),
+        "battery" to getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
+    )
+
+    private fun batteryLevel() = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+
+    private fun unpair() {
+        store.forget()
+        stopService(Intent(this, LinkService::class.java))
+        LinkState.status.value = LinkStatus.Unpaired
     }
 
     @Composable
-    private fun Screen(status: LinkStatus, reduceMotion: Boolean) {
+    private fun Screen(status: LinkStatus) {
+        val g = LocalGlass.current
+        val reduce = LocalReduceMotion.current
+        val scope = rememberCoroutineScope()
+        LaunchedEffect(pending) {
+            pending?.let { text -> pending = null; scope.launch { snackbar.showSnackbar(text) } }
+        }
         val paired = store.paired && status != LinkStatus.Unpaired
-        AnimatedContent(
-            targetState = paired,
-            transitionSpec = {
-                if (reduceMotion) fadeIn() togetherWith fadeOut()
-                else (fadeIn(spring(1f, response(0.35f))) + scaleIn(spring(1f, response(0.35f)), 0.96f)) togetherWith
-                    fadeOut(spring(1f, response(0.3f)))
-            },
-            label = "screen",
-        ) { isPaired ->
-            Column(Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text("REA Link", fontSize = 34.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
-                if (isPaired) Paired(status, reduceMotion) else Unpaired(reduceMotion)
-                message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        Column(
+            Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp).padding(bottom = 24.dp),
+        ) {
+            TopRow(paired)
+            AnimatedContent(paired, transitionSpec = {
+                if (reduce) fadeIn() togetherWith fadeOut()
+                else (fadeIn(calm()) + scaleIn(calm(), initialScale = 0.97f)) togetherWith fadeOut(calm(0.25f))
+            }, label = "screen") { isPaired ->
+                Column { if (isPaired) Home(status) else Welcome() }
+            }
+            message?.let { Text(it, color = g.error, fontSize = 15.sp, modifier = Modifier.padding(top = 16.dp)) }
+        }
+    }
+
+    @Composable
+    private fun TopRow(paired: Boolean) {
+        val g = LocalGlass.current
+        var menu by remember { mutableStateOf(false) }
+        Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(stringResource(R.string.app_name).uppercase(), color = g.sub, fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+            if (paired) Box {
+                GlassPanel(Modifier.size(40.dp).pressable("Phone options") { menu = true }, CircleShape) {
+                    Text(store.pcName.take(2).uppercase(), color = g.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.align(Alignment.Center))
+                }
+                DropdownMenu(menu, { menu = false }) {
+                    DropdownMenuItem({ Text("Unpair from ${store.pcName}") }, { menu = false; unpair() })
+                }
             }
         }
     }
 
     @Composable
-    private fun Unpaired(reduceMotion: Boolean) {
-        Text("Use this phone from your Linux PC: notifications, messages, calls, photos and the phone screen.",
-            style = MaterialTheme.typography.bodyLarge)
-        Text("On the PC open REA Link, then Settings › My Devices › Pair.",
-            style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Spacer(Modifier.height(8.dp))
-        PressButton(if (busy) "Pairing…" else "Scan pairing code", enabled = !busy, reduceMotion = reduceMotion, onClick = ::startScan)
+    private fun Welcome() {
+        val g = LocalGlass.current
+        GlassPanel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(22.dp)) {
+                StateLine("Not linked yet", g.sub, breathing = false)
+                Text("Link this phone\nto your PC", color = g.ink, fontSize = 32.sp, lineHeight = 34.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = (-1).sp, modifier = Modifier.padding(top = 10.dp))
+                Spacer(Modifier.height(20.dp))
+                LinkDrawing(live = false)
+                Spacer(Modifier.height(16.dp))
+                Text("On the PC open the app, then Settings › My Devices › Pair. A code appears; scan it here.",
+                    color = g.sub, fontSize = 15.sp, lineHeight = 21.sp)
+                Spacer(Modifier.height(20.dp))
+                InkButton(if (busy) "Linking…" else "Scan the code", enabled = !busy) {
+                    message = null
+                    scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+                        .setPrompt("Point at the code on your PC").setBeepEnabled(false).setOrientationLocked(false))
+                }
+            }
+        }
+        Text("Works over your Wi-Fi only. No account, nothing leaves your home network.",
+            color = g.sub, fontSize = 13.sp, modifier = Modifier.padding(top = 16.dp, start = 6.dp))
     }
 
+    @OptIn(ExperimentalLayoutApi::class)
     @Composable
-    private fun ColumnScope.Paired(status: LinkStatus, reduceMotion: Boolean) {
-        val (dot, text) = when (status) {
-            is LinkStatus.Connected -> Color(0xFF2FB457) to "Connected to ${status.pc}"
-            LinkStatus.WrongPc -> MaterialTheme.colorScheme.error to "A different PC answered at the saved address"
-            else -> Color(0xFFE8A33D) to "Looking for ${store.pcName} on this Wi-Fi"
-        }
-        Row(Modifier.clip(RoundedCornerShape(16.dp)).background(MaterialTheme.colorScheme.surfaceVariant)
-            .fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(10.dp).clip(CircleShape).background(dot))
-            Spacer(Modifier.width(12.dp))
-            Text(text, style = MaterialTheme.typography.titleMedium)
-        }
-        Checklist()
-        Spacer(Modifier.weight(1f))
-        var confirm by remember { mutableStateOf(false) }
-        TextButton(onClick = { confirm = true }) { Text("Unpair") }
-        if (confirm) AlertDialog(
-            onDismissRequest = { confirm = false },
-            title = { Text("Unpair from ${store.pcName}?") },
-            text = { Text("You will need to scan a new code to connect again.") },
-            confirmButton = { TextButton(onClick = {
-                confirm = false
-                store.forget()
-                stopService(Intent(this@MainActivity, LinkService::class.java))
-                LinkState.status.value = LinkStatus.Unpaired
-            }) { Text("Unpair") } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-        )
-    }
-
-    /** Live ticks: re-read when the user comes back from a settings screen. */
-    @Composable
-    private fun Checklist() {
-        val context = LocalContext.current
+    private fun Home(status: LinkStatus) {
+        val g = LocalGlass.current
+        val haptics = LocalHapticFeedback.current
         var tick by remember { mutableIntStateOf(0) }
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         DisposableEffect(lifecycle) {
-            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-                if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) tick++
-            }
+            val observer = LifecycleEventObserver { _, e -> if (e == Lifecycle.Event.ON_RESUME) tick++ }
             lifecycle.addObserver(observer)
             onDispose { lifecycle.removeObserver(observer) }
         }
-        key(tick) {
-            val notify = Build.VERSION.SDK_INT < 33 ||
-                context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-            val battery = getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
-            Text("Allow on this phone", style = MaterialTheme.typography.titleMedium)
-            Permission("Notifications", "So the PC can ring this phone and show status", notify) {
-                if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        val steps = remember(tick) { Steps.state(granted()) }
+        var lastLeft by remember { mutableIntStateOf(steps.left) }
+        LaunchedEffect(steps.left) {
+            if (steps.left < lastLeft) haptics.performHapticFeedback(HapticFeedbackType.LongPress)  // a step just finished
+            lastLeft = steps.left
+        }
+
+        val (stateText, stateColor, live) = when (status) {
+            is LinkStatus.Connected -> Triple("Linked", g.accent, true)
+            LinkStatus.WrongPc -> Triple("Not your PC", g.error, false)
+            else -> Triple("Looking for it on this Wi-Fi", g.warn, false)
+        }
+        GlassPanel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(22.dp)) {
+                StateLine(stateText, stateColor, breathing = live)
+                Text(store.pcName, color = g.ink, fontSize = 34.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold,
+                    letterSpacing = (-1.2).sp, maxLines = 2, modifier = Modifier.padding(top = 10.dp))
+                Spacer(Modifier.height(18.dp))
+                LinkDrawing(live)
+                Spacer(Modifier.height(14.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("Wi-Fi"); Chip("Encrypted"); Chip("Battery ${batteryLevel()}%")
+                }
             }
-            Permission("Phone notifications on the PC",
-                "If the switch is grey: Settings › Apps › REA Link › ⋮ › Allow restricted settings",
-                NotificationBridge.granted(context)) {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+
+        Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 26.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(Steps.headline(steps.left).uppercase(), color = g.sub, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = 0.6.sp, modifier = Modifier.weight(1f))
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Steps.ALL.forEach { s ->
+                    val done = steps.done.contains(s)
+                    val alpha by animateFloatAsState(if (done) 1f else 0f, calm(), label = "bar")
+                    Box(Modifier.width(18.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(g.track)) {
+                        Box(Modifier.fillMaxSize().background(g.accent.copy(alpha = alpha)))
+                    }
+                }
             }
-            Permission("Messages, contacts and calls", "SMS, contacts, call history and mobile signal",
-                PhoneData.granted(context)) {
-                phoneData.launch(PhoneData.PERMISSIONS)
+        }
+
+        AnimatedContent(steps.next, transitionSpec = {
+            (fadeIn(calm()) + scaleIn(calm(), initialScale = 0.96f)) togetherWith fadeOut(calm(0.25f))
+        }, label = "next") { next ->
+            if (next != null) GlassPanel(Modifier.fillMaxWidth().animateContentSize(calm())) {
+                Row(Modifier.padding(18.dp)) {
+                    GlassPanel(Modifier.size(42.dp), RoundedCornerShape(14.dp)) {
+                        Text("${Steps.ALL.indexOf(next) + 1}", color = g.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.align(Alignment.Center))
+                    }
+                    Column(Modifier.padding(start = 14.dp)) {
+                        Text(next.title, color = g.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        Text(next.reason, color = g.sub, fontSize = 14.sp, lineHeight = 19.sp, modifier = Modifier.padding(top = 3.dp))
+                        if (next.hint.isNotEmpty()) Text(next.hint, color = g.sub, fontSize = 12.sp, lineHeight = 16.sp,
+                            modifier = Modifier.padding(top = 6.dp))
+                        Spacer(Modifier.height(14.dp))
+                        InkButton("Allow", compact = true) { ask(next) }
+                    }
+                }
+            } else GlassPanel(Modifier.fillMaxWidth()) {
+                Text("Everything is allowed. You can close this app; it keeps working.", color = g.sub, fontSize = 15.sp,
+                    modifier = Modifier.padding(20.dp))
             }
-            Permission("Photos", "Show your recent photos on the PC", PhoneFiles.photosAllowed(context)) {
-                phoneData.launch(arrayOf(PhoneFiles.PHOTO_PERMISSION))
-            }
-            Permission("Silent mode from the PC", "Needed to switch the phone to silent",
-                PhoneStatus.dndAllowed(context)) {
-                startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
-            }
-            Permission("Run in the background", "Stay connected when the screen is off", battery) {
-                @Suppress("BatteryLife")
-                startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        }
+
+        if (steps.done.isNotEmpty()) FlowRow(Modifier.padding(top = 12.dp, start = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            steps.done.forEach { Chip(it.chip, mark = true) }
+        }
+
+        Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Action("Send to PC", "Files from this phone", Modifier.weight(1f)) { pickFiles.launch(arrayOf("*/*")) }
+            Action("Paste to PC", "What you copied here", Modifier.weight(1f)) { pasteToPc() }
+        }
+    }
+
+    @Composable
+    private fun Action(title: String, detail: String, modifier: Modifier, onClick: () -> Unit) {
+        val g = LocalGlass.current
+        GlassPanel(modifier.heightIn(min = 104.dp).pressable(title, onClick = onClick)) {
+            Column(Modifier.padding(16.dp)) {
+                Box(Modifier.size(30.dp).clip(RoundedCornerShape(10.dp)).background(g.chip))
+                Spacer(Modifier.height(12.dp))
+                Text(title, color = g.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                Text(detail, color = g.sub, fontSize = 12.5.sp)
             }
         }
     }
 
     @Composable
-    private fun Permission(title: String, detail: String, granted: Boolean, ask: () -> Unit) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.bodyLarge)
-                Text(detail, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            if (granted) Text("✓ Allowed", color = Color(0xFF2FB457)) else OutlinedButton(onClick = ask) { Text("Allow") }
-        }
-    }
-
-    /** Feedback on touch-down, scaled with a critically damped spring. */
-    @Composable
-    private fun PressButton(text: String, enabled: Boolean, reduceMotion: Boolean, onClick: () -> Unit) {
-        val source = remember { MutableInteractionSource() }
-        val pressed by source.collectIsPressedAsState()
-        val scale by animateFloatAsState(if (pressed) 0.97f else 1f,
-            if (reduceMotion) snap() else spring(dampingRatio = Spring.DampingRatioNoBouncy, stiffness = response(0.3f)),
-            label = "press")
-        Button(onClick, Modifier.fillMaxWidth().height(52.dp).scale(scale), enabled = enabled, interactionSource = source) {
-            Text(text, fontSize = 17.sp)
-        }
+    private fun InkButton(text: String, enabled: Boolean = true, compact: Boolean = false, onClick: () -> Unit) {
+        val g = LocalGlass.current
+        Box(
+            (if (compact) Modifier else Modifier.fillMaxWidth()).heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(24.dp)).background(if (enabled) g.ink else g.track)
+                .pressable(text, enabled, onClick).padding(horizontal = 22.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(text, color = g.onInk, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) }
     }
 }

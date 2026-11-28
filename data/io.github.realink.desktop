@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=REA Link
-Comment=Notifications, files and photos from your Android phone
+Name=PhoneDesk
+Comment=Your Android phone on your Linux desktop
 Exec=python3 -m realink
 Icon=phone-symbolic
 Terminal=false

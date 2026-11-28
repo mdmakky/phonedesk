@@ -107,7 +107,7 @@ class SettingsPage(Gtk.Box):
             except OSError as e:
                 self.toast(f"Could not change start at login: {e}")
 
-        startup.append(card("Start REA Link when I sign in",
+        startup.append(card("Start PhoneDesk when I sign in",
                             "Runs in the background so calls and messages can alert you",
                             self._switch(autostart.enabled(), login)))
         page.append(startup)
@@ -121,7 +121,7 @@ class SettingsPage(Gtk.Box):
             option.connect("toggled", lambda b, k=key: b.get_active() and self._save("theme", k))
             first = first or option
             choices.append(option)
-        theme.append(card("Theme", "Choose a theme for REA Link. This won’t affect your system theme."))
+        theme.append(card("Theme", "Choose a theme for PhoneDesk. This won’t affect your system theme."))
         holder = Gtk.Box()
         holder.add_css_class("settings-card")
         holder.append(choices)
@@ -136,7 +136,7 @@ class SettingsPage(Gtk.Box):
     def _features(self, page):
         messages = group("Messages")
         messages.append(card("Show notification banners for new messages",
-                             "Only while the REA Link window is not in front",
+                             "Only while the PhoneDesk window is not in front",
                              self._switch(self.values["sms_alerts"], lambda on: self._save("sms_alerts", on))))
         page.append(messages)
         calls = group("Calls")
@@ -154,12 +154,12 @@ class SettingsPage(Gtk.Box):
             devices.append(card("No phone linked", "Open KDE Connect on the phone to pair"))
         pair = Gtk.Button(label="Pair")
         pair.connect("clicked", lambda _b: self.on_pair())
-        devices.append(card("Pair the REA Link phone app", "Works without KDE Connect or debugging", pair))
+        devices.append(card("Pair the PhoneDesk phone app", "Works without KDE Connect or debugging", pair))
         page.append(devices)
 
     def _confirm_remove(self):
         ask = Adw.AlertDialog(heading="Remove this phone?",
-                              body="You will have to pair it again to use REA Link with it.")
+                              body="You will have to pair it again to use PhoneDesk with it.")
         ask.add_response("cancel", "Cancel")
         ask.add_response("remove", "Remove")
         ask.set_response_appearance("remove", Adw.ResponseAppearance.DESTRUCTIVE)
@@ -167,7 +167,7 @@ class SettingsPage(Gtk.Box):
         ask.present(self)
 
     def _about(self, page):
-        about = group("About REA Link")
-        about.append(card("REA Link", f"Version {VERSION}"))
+        about = group("About PhoneDesk")
+        about.append(card("PhoneDesk", f"Version {VERSION}"))
         about.append(card("Built on", "KDE Connect, PipeWire telephony, BlueZ and scrcpy"))
         page.append(about)

@@ -157,8 +157,8 @@ class SidePanel(Gtk.Box):
             return
         if own:
             off = self.companion.notification_access() is False
-            self.warning_text.set_label("Notification access is off for REA Link on the phone. "
-                                        "Open REA Link on the phone and allow it.")
+            self.warning_text.set_label("Notification access is off for PhoneDesk on the phone. "
+                                        "Open PhoneDesk on the phone and allow it.")
             self.open_setting.set_visible(False)
             self.warning.set_visible(off)
         elif not self.features.has("notifications"):

@@ -222,7 +222,7 @@ class LinkService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_link)
-            .setContentTitle("REA Link").setContentText(text).setContentIntent(open)
+            .setContentTitle("PhoneDesk").setContentText(text).setContentIntent(open)
             .setOngoing(true).setSilent(true).build()
     }
 
