@@ -50,3 +50,12 @@ Not recorded yet: SMS send, answer and hang up from the PC, call audio by ear, s
 | Battery shown on the PC | pass, confirmed by the owner |
 | Ring my phone | pass, confirmed by the owner |
 | Wi-Fi off and on, reconnects by itself | pass, confirmed by the owner |
+
+## Companion stage 2 (2026-11-28)
+
+| Check | Result |
+|---|---|
+| Notification list on the PC | pass |
+| New notification arrives live | pass after moving sends off the main thread |
+| Dismiss and Clear all | pass |
+| Reply from the PC | not confirmed yet |
