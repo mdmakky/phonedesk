@@ -39,3 +39,14 @@ Installed 2026-11-28: kdeconnectd 26.08.3, android-tools 37.0.0p1, fuse-sshfs 3.
 | Wireless debugging pairing, app list, app icons | pass, 75 apps with icons |
 
 Not recorded yet: SMS send, answer and hang up from the PC, call audio by ear, screen mirroring, single-app window, file drop, clipboard to phone.
+
+## Companion stage 1 (2026-11-28, Galaxy S20 5G, REA Link 0.1.0 debug)
+
+| Check | Result |
+|---|---|
+| Install APK without adb | pass |
+| QR pairing from Settings > My Devices | pass |
+| Encrypted link, token stored as hash on the PC | pass |
+| Battery shown on the PC | pass, confirmed by the owner |
+| Ring my phone | pass, confirmed by the owner |
+| Wi-Fi off and on, reconnects by itself | pass, confirmed by the owner |
