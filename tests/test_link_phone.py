@@ -380,3 +380,17 @@ class NoteAlertTest(unittest.TestCase):
         c.handle("message", {"phone": "p1", "type": "notification.removed", "id": "n1"})
         c.handle("message", {"phone": "p1", "type": "notification.removed", "id": "never-shown"})
         self.assertEqual(seen, [("posted", "n1"), ("removed", "n1")])
+
+
+class ScreenshotTest(unittest.TestCase):
+    def test_new_screenshot_reaches_callback_and_junk_is_ignored(self):
+        server = FakeServer()
+        server.up.add("p1")
+        c = Companion(server)
+        shots = []
+        c.on_screenshot(shots.append)
+        c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        c.handle("message", {"phone": "p1", "type": "photo.new", "id": 7, "name": "Screenshot_1.jpg", "date": 5})
+        c.handle("message", {"phone": "p1", "type": "photo.new", "id": "7", "name": "x"})
+        c.handle("message", {"phone": "p1", "type": "photo.new", "id": True, "name": "x"})
+        self.assertEqual(shots, [{"id": 7, "name": "Screenshot_1.jpg"}])

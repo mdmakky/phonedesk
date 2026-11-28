@@ -1,3 +1,4 @@
+import shutil
 import subprocess
 import threading
 import time
@@ -13,6 +14,7 @@ from ..link.announce import announce
 from ..link.identity import ensure_identity
 from ..link.pairing import Pairing
 from ..link.server import LinkServer
+from ..link.transfer import free_path, safe_name
 from ..engine.phonebook import name_lookup
 from ..engine.messages import is_new_sms
 from .apps_page import AppsPage
@@ -71,6 +73,10 @@ class App(Adw.Application):
             action.connect("activate", lambda *_a, h=handler: h())
             self.add_action(action)
             self.set_accels_for_action(f"app.{name}", accels)
+        for name, handler in (("shot-copy", self._shot_copy), ("shot-save", self._shot_save)):
+            action = Gio.SimpleAction.new(name, GLib.VariantType("x"))
+            action.connect("activate", lambda _a, photo_id, h=handler: h(photo_id.get_int64()))
+            self.add_action(action)
         open_app = Gio.SimpleAction.new("open-app", GLib.VariantType("s"))
         open_app.connect("activate", lambda _a, package: self._open_phone_app(package.get_string()))
         self.add_action(open_app)
@@ -316,6 +322,71 @@ class App(Adw.Application):
         banner.set_default_action("app.show")
         self.send_notification(banner_id, banner)
 
+    def _screenshot(self, shot):
+        """A screenshot just taken on the phone: a banner with its picture, Copy and Save."""
+        photos = CompanionPhotos(self.companion)
+        self.shot_names[shot["id"]] = shot["name"]
+
+        def show(thumb):
+            banner = Gio.Notification.new("New screenshot from your phone")
+            banner.set_body(shot["name"])
+            if thumb:
+                banner.set_icon(Gio.FileIcon.new(Gio.File.new_for_path(thumb)))
+            for label, action in (("Copy", "app.shot-copy"), ("Save", "app.shot-save")):
+                banner.add_button_with_target(label, action, GLib.Variant("x", shot["id"]))
+            banner.set_default_action("app.show")
+            self.send_notification(f"shot-{shot['id']}", banner)
+            self.photos.reload()
+            return False
+
+        def work():
+            try:
+                thumb = photos.thumbnail(shot["id"])
+            except EngineError:
+                thumb = None
+            GLib.idle_add(show, thumb)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _with_photo(self, photo_id, done):
+        """Fetch the full picture off the UI thread, then call done(path) on it."""
+        photos = CompanionPhotos(self.companion)
+
+        def work():
+            try:
+                path, error = photos.full(photo_id), None
+            except EngineError as e:
+                path, error = None, str(e)
+            GLib.idle_add(lambda: (done(path) if path else self.toast(f"Could not get the screenshot: {error}"))
+                          and False)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _shot_copy(self, photo_id):
+        def done(path):
+            try:
+                texture = Gdk.Texture.new_from_filename(path)
+            except GLib.Error as e:
+                self.toast(f"Could not copy: {e.message}")
+                return
+            # PyGObject has no set_texture; a content provider holding the texture is the same thing
+            Gdk.Display.get_default().get_clipboard().set_content(Gdk.ContentProvider.new_for_value(texture))
+            self.toast("Screenshot copied")
+        self._with_photo(photo_id, done)
+
+    def _shot_save(self, photo_id):
+        def done(path):
+            folder = Path(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or Path.home()) / "PhoneDesk"
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                target = free_path(folder, safe_name(self.shot_names.get(photo_id) or Path(path).name))
+                shutil.copyfile(path, target)
+            except OSError as e:
+                self.toast(f"Could not save: {e}")
+                return
+            self.toast(f"Saved to {target}")
+        self._with_photo(photo_id, done)
+
     def _sms(self, message):
         if not is_new_sms(message, self.started_ms, self.alerted):
             return
@@ -349,7 +420,7 @@ class App(Adw.Application):
         self._mirror()
 
     def _mirror_closed(self):
-        self.mirror_window = None
+        self.mirror_window, self.shot_names = None, {}
 
     def _video(self, _phone, item):
         """Video thread. Packets with no window open are dropped."""
@@ -377,6 +448,7 @@ class App(Adw.Application):
         self.companion.on_change(self.queue_refresh)
         self.companion.sms_callbacks.append(self._sms)  # desktop alerts for new SMS
         self.companion.on_note(self._note_banner)
+        self.companion.on_screenshot(self._screenshot)
         self.companion.on_file(lambda path: self.toast(f"Received {path.name} in Downloads"))
         self.companion.on_clipboard(self._phone_clipboard)
         self.apps.companion, self.apps.show_screen = self.companion, self._mirror

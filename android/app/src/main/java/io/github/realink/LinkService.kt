@@ -87,6 +87,7 @@ class LinkService : Service() {
             Thread(::loop, "realink-link").start()
         }
         data.watch()  // permissions may have just been granted
+        files.watchScreenshots()
         return START_STICKY
     }
 
@@ -97,6 +98,7 @@ class LinkService : Service() {
         unregisterReceiver(batteryReceiver)
         Ringer.stop(this)
         data.stop()
+        files.stopWatching()
         super.onDestroy()
     }
 

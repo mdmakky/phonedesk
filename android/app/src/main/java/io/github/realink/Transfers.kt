@@ -4,6 +4,11 @@ package io.github.realink
 object Transfers {
     const val CHUNK = 512 * 1024
 
+    /** A new image the PC should hear about at once: anything saved under a Screenshots folder. */
+    fun isScreenshot(relativePath: String?, name: String?) =
+        relativePath?.contains("Screenshots", ignoreCase = true) == true ||
+            name?.startsWith("Screenshot", ignoreCase = true) == true
+
     fun safeName(name: String): String {
         val base = name.split('/', '\\').last().filter { !it.isISOControl() }.trim().trimStart('.')
         if (base.isEmpty()) return "file"

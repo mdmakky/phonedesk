@@ -11,6 +11,13 @@ class TransfersTest {
         assertEquals("a".repeat(196) + ".jpg", Transfers.safeName("a".repeat(300) + ".jpg"))
     }
 
+    @Test fun screenshotsAreRecognised() {
+        org.junit.Assert.assertTrue(Transfers.isScreenshot("DCIM/Screenshots/", "Screenshot_1.jpg"))
+        org.junit.Assert.assertTrue(Transfers.isScreenshot("Pictures/Screenshots/", "img.png"))
+        org.junit.Assert.assertFalse(Transfers.isScreenshot("DCIM/Camera/", "IMG_1.jpg"))
+        org.junit.Assert.assertFalse(Transfers.isScreenshot(null, null))
+    }
+
     @Test fun incomingCountsBytes() {
         val t = Transfers.Progress(size = 5)
         assertEquals(true, t.add(3))
