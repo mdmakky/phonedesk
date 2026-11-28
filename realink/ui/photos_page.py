@@ -1,3 +1,4 @@
+import shutil
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
@@ -5,6 +6,7 @@ from datetime import datetime
 from gi.repository import Gdk, Gio, GLib
 
 from ..engine.bus import EngineError
+from ..link.transfer import safe_name
 from .widgets import Adw, Gtk, button
 
 
@@ -28,9 +30,7 @@ class PhotosPage(Gtk.Box):
         bar.append(self.load)
         self.store = Gio.ListStore(item_type=Gio.File)
         factory = Gtk.SignalListItemFactory()
-        factory.connect("setup", lambda _f, item: item.set_child(
-            Gtk.Picture(width_request=221, height_request=216, content_fit=Gtk.ContentFit.COVER,
-                        can_shrink=True)))
+        factory.connect("setup", lambda _f, item: item.set_child(self._tile()))
         factory.connect("bind", self._bind)
         grid = Gtk.GridView(model=Gtk.NoSelection(model=self.store), factory=factory,
                             single_click_activate=True, max_columns=8, min_columns=2)
@@ -221,6 +221,34 @@ class PhotosPage(Gtk.Box):
         else:
             now = datetime.now().strftime("%d-%m-%Y at %H:%M")
             self.status.set_label(f"Last updated on {now}" if photos else "No photos found.")
+
+    def _tile(self):
+        picture = Gtk.Picture(width_request=221, height_request=216, content_fit=Gtk.ContentFit.COVER,
+                              can_shrink=True)
+        drag = Gtk.DragSource(actions=Gdk.DragAction.COPY)
+        drag.connect("prepare", self._drag_photo)
+        picture.add_controller(drag)
+        return picture
+
+    def _drag_photo(self, source, _x, _y):
+        """Drag a photo out to the desktop or another app, under its own name."""
+        photo = self.ids.get(getattr(source.get_widget(), "target", None))
+        if photo is None or self.source is None:
+            return None
+        full = self.source.cache / f"full-{photo['id']}.jpg"
+        if not full.is_file():
+            # shortcut: the original is fetched on the first drag and dragging works from the second; prefetch if people mind
+            self.pool.submit(lambda: self.source.full(photo["id"]))
+            self.toast("Getting the photo from your phone. Drag it again in a moment.")
+            return None
+        named = self.source.cache / "named" / safe_name(photo["name"])
+        try:
+            named.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+            if not named.is_file():
+                shutil.copyfile(full, named)
+        except OSError:
+            named = full
+        return Gdk.ContentProvider.new_for_value(Gdk.FileList.new_from_list([Gio.File.new_for_path(str(named))]))
 
     def _bind(self, _factory, item):
         picture, file = item.get_child(), item.get_item()
