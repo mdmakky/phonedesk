@@ -28,7 +28,11 @@ def open_app(package):
 if "--open-app" in sys.argv:
     sys.exit(open_app(sys.argv[sys.argv.index("--open-app") + 1]))
 
+import logging  # noqa: E402
+
 from .ui.app import App  # noqa: E402
+
+logging.basicConfig(level=logging.INFO, format="%(name)s: %(message)s")
 
 background = "--background" in sys.argv
 sys.exit(App(background=background).run([a for a in sys.argv if a != "--background"]))
