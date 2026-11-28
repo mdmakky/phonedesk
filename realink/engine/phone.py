@@ -27,7 +27,7 @@ class Companion:
         self.book, self.book_ready = None, threading.Event()
         self.waiters = {}  # (reply type, id) -> [Event, reply]
         self.downloads, self.incoming, self.file_callbacks, self.clip_callbacks = DOWNLOADS, None, [], []
-        self.mirror_callbacks = []
+        self.mirror_callbacks, self.note_callbacks = [], []
 
     def on_change(self, callback):
         self.callbacks.append(callback)
@@ -56,10 +56,16 @@ class Companion:
                 for item in data["items"]:
                     self._add_note(phone, item)
             elif kind == "notification.posted":
-                phone["notes"].pop(data.get("id"), None)  # re-insert so it counts as newest
+                fresh = phone["notes"].pop(data.get("id"), None) is None  # re-insert so it counts as newest
                 self._add_note(phone, data)
+                if fresh and data.get("id") in phone["notes"]:
+                    for callback in self.note_callbacks:
+                        callback("posted", phone["notes"][data["id"]])
             elif kind == "notification.removed":
-                phone["notes"].pop(data.get("id"), None)
+                gone = phone["notes"].pop(data.get("id"), None)
+                if gone:
+                    for callback in self.note_callbacks:
+                        callback("removed", gone)
             elif kind == "status":
                 phone["status"] = _status(data)
             elif kind == "notifications.access" and isinstance(data.get("granted"), bool):
@@ -183,6 +189,10 @@ class Companion:
 
     def mirror_stop(self):
         self.send({"type": "mirror.stop"})
+
+    def on_note(self, callback):
+        """callback(kind, note): "posted" for a notification new on the phone, "removed" when it goes."""
+        self.note_callbacks.append(callback)
 
     def on_mirror_stopped(self, callback):
         """callback(reason): the phone ended mirroring or its user declined it."""

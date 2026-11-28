@@ -363,3 +363,20 @@ class MirrorTest(unittest.TestCase):
         self.assertEqual(apps, [("org.a", "A", png), ("org.b", "B", None)])
         self.c.open_app("org.a")
         self.assertEqual(self.sent()[-1], {"type": "app.open", "package": "org.a"})
+
+
+class NoteAlertTest(unittest.TestCase):
+    def test_new_notes_alert_once_and_removals_follow(self):
+        server = FakeServer()
+        server.up.add("p1")
+        c = Companion(server)
+        seen = []
+        c.on_note(lambda kind, note: seen.append((kind, note["id"])))
+        c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        c.handle("message", {"phone": "p1", "type": "notifications.all", "items": [{"id": "old", "app": "A"}]})
+        post = {"phone": "p1", "type": "notification.posted", "id": "n1", "app": "Chat", "title": "Ayesha", "text": "hi"}
+        c.handle("message", post)
+        c.handle("message", {**post, "text": "hi again"})  # an update of the same note
+        c.handle("message", {"phone": "p1", "type": "notification.removed", "id": "n1"})
+        c.handle("message", {"phone": "p1", "type": "notification.removed", "id": "never-shown"})
+        self.assertEqual(seen, [("posted", "n1"), ("removed", "n1")])

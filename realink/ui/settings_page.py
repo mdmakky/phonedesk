@@ -134,6 +134,11 @@ class SettingsPage(Gtk.Box):
         page.append(theme)
 
     def _features(self, page):
+        notes = group("Notifications")
+        notes.append(card("Show phone notifications as banners",
+                          "Only while the PhoneDesk window is not in front. Muted apps stay quiet.",
+                          self._switch(self.values["note_alerts"], lambda on: self._save("note_alerts", on))))
+        page.append(notes)
         messages = group("Messages")
         messages.append(card("Show notification banners for new messages",
                              "Only while the PhoneDesk window is not in front",
