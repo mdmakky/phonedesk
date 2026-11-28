@@ -69,6 +69,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val phoneData = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (store.paired) LinkService.start(this)  // pick up the new permissions
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -179,6 +182,10 @@ class MainActivity : ComponentActivity() {
                 "If the switch is grey: Settings › Apps › REA Link › ⋮ › Allow restricted settings",
                 NotificationBridge.granted(context)) {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
+            Permission("Messages, contacts and calls", "Read and send SMS, show your contacts and call history",
+                PhoneData.granted(context)) {
+                phoneData.launch(PhoneData.PERMISSIONS)
             }
             Permission("Run in the background", "Stay connected when the screen is off", battery) {
                 @Suppress("BatteryLife")

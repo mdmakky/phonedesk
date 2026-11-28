@@ -5,7 +5,12 @@ import hashlib
 from pathlib import Path
 
 from .bus import EngineError
+import threading
+from datetime import datetime
+
+from .messages import Message, clean_number
 from .notifications import Note
+from .phonebook import Entry
 
 ICON_CACHE = Path.home() / ".cache/realink/notify-icons"
 LIMIT = 4000
@@ -15,6 +20,8 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 class Companion:
     def __init__(self, server):
         self.server, self.phones, self.callbacks = server, {}, []
+        self.sms_callbacks, self.latest = [], {}  # thread -> newest Message
+        self.book, self.book_ready = None, threading.Event()
 
     def on_change(self, callback):
         self.callbacks.append(callback)
@@ -29,6 +36,7 @@ class Companion:
             self.phones[data["id"]] = {**data, "battery": None, "notes": {}, "access": None}
         elif kind == "offline":
             self.phones.pop(data.get("id"), None)
+            self.latest.clear()
         elif kind == "message" and data.get("phone") in self.phones:
             phone = self.phones[data["phone"]]
             level, charging = data.get("level"), data.get("charging")
@@ -47,6 +55,18 @@ class Companion:
                 phone["notes"].pop(data.get("id"), None)
             elif kind == "notifications.access" and isinstance(data.get("granted"), bool):
                 phone["access"] = data["granted"]
+            elif kind in ("sms.conversations", "sms.thread", "sms.changed"):
+                for message in filter(None, map(_message, data.get("items") or [])):
+                    newest = self.latest.get(message.thread)
+                    if newest is None or message.date >= newest.date:
+                        self.latest[message.thread] = message
+                    for callback in self.sms_callbacks:
+                        callback(message)
+                return  # the pages listen to messages themselves
+            elif kind == "phonebook":
+                self.book = (_entries(data.get("contacts"), contact=True), _entries(data.get("calls")))
+                self.book_ready.set()
+                return
         else:
             return
         self._changed()
@@ -86,6 +106,87 @@ class Companion:
 
     def ring(self):
         self.send({"type": "ring"})
+
+    def phonebook(self, timeout=20):
+        """(contacts, call history) from the phone. Blocks: call it off the UI thread."""
+        self.book_ready.clear()
+        self.send({"type": "phonebook.request"})
+        if not self.book_ready.wait(timeout):
+            raise EngineError("The phone did not send its contacts and calls")
+        return self.book
+
+
+def _message(item):
+    """A phone message object, or None if it is not well formed."""
+    if not isinstance(item, dict):
+        return None
+    numbers = item.get("numbers")
+    fields = (item.get("thread"), item.get("uid"), item.get("date"))
+    if not all(isinstance(f, int) for f in fields) or not isinstance(numbers, list) \
+            or not all(isinstance(n, str) for n in numbers):
+        return None
+    return Message(item["thread"], item["uid"], str(item.get("body") or "")[:LIMIT], tuple(numbers),
+                   item["date"], item.get("incoming") is True, item.get("read") is True)
+
+
+def _entries(items, contact=False):
+    out = []
+    for item in items if isinstance(items, list) else []:
+        if not isinstance(item, dict):
+            continue
+        if contact:
+            numbers = item.get("numbers")
+            if isinstance(item.get("name"), str) and isinstance(numbers, list):
+                out.append(Entry(item["name"], tuple(n for n in numbers if isinstance(n, str)), "", None))
+        elif isinstance(item.get("number"), str) and isinstance(item.get("date"), int):
+            kind = item.get("kind") if item.get("kind") in ("Incoming", "Outgoing", "Missed") else ""
+            name = item.get("name") if isinstance(item.get("name"), str) else ""
+            out.append(Entry(name, (item["number"],), kind, datetime.fromtimestamp(item["date"] / 1000)))
+    return out
+
+
+class CompanionMessages:
+    """The same methods the Messages page calls on the KDE Connect engine."""
+
+    def __init__(self, companion):
+        self.companion = companion
+
+    def conversations(self):
+        return sorted(self.companion.latest.values(), key=lambda m: m.date, reverse=True)
+
+    def request_all(self):
+        self.companion.send({"type": "sms.conversations.request"})
+
+    def request_thread(self, thread, count=50):
+        self.companion.send({"type": "sms.thread.request", "thread": thread, "count": min(count, 200)})
+
+    def on_message(self, callback):
+        self.companion.sms_callbacks.append(callback)
+
+    def on_attachment(self, callback):
+        pass  # shortcut: no MMS pictures from the phone app yet, add with MMS support
+
+    def request_attachment(self, attachment):
+        raise EngineError("Pictures are not supported by the phone app yet")
+
+    def _send(self, numbers, text, files):
+        if files:
+            raise EngineError("Sending pictures is not supported by the phone app yet")
+        if not text.strip():
+            return False
+        self.companion.send({"type": "sms.send", "numbers": list(numbers), "text": text})
+        return True
+
+    def reply(self, thread, text, files=()):
+        newest = self.companion.latest.get(thread)
+        if newest is None:
+            raise EngineError("Unknown conversation")
+        return self._send(newest.numbers, text, files)
+
+    def send(self, number, text, files=()):
+        if not text.strip() and not files:
+            return False
+        return self._send([clean_number(number)], text, files)
 
 
 def _icon_file(data, cache):
