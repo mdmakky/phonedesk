@@ -27,7 +27,7 @@ class Companion:
         self.book, self.book_ready = None, threading.Event()
         self.waiters = {}  # (reply type, id) -> [Event, reply]
         self.downloads, self.incoming, self.file_callbacks, self.clip_callbacks = DOWNLOADS, None, [], []
-        self.mirror_callbacks, self.note_callbacks = [], []
+        self.mirror_callbacks, self.note_callbacks, self.shot_callbacks = [], [], []
 
     def on_change(self, callback):
         self.callbacks.append(callback)
@@ -104,6 +104,13 @@ class Companion:
                 if waiter:
                     waiter[1] = data
                     waiter[0].set()
+                return
+            elif kind == "photo.new":
+                photo_id = data.get("id")
+                if isinstance(photo_id, int) and not isinstance(photo_id, bool):
+                    shot = {"id": photo_id, "name": str(data.get("name") or "Screenshot")[:200]}
+                    for callback in self.shot_callbacks:
+                        callback(shot)
                 return
             elif kind == "mirror.stopped":
                 reason = data.get("reason")
@@ -189,6 +196,10 @@ class Companion:
 
     def mirror_stop(self):
         self.send({"type": "mirror.stop"})
+
+    def on_screenshot(self, callback):
+        """callback({id, name}): the phone just saved a screenshot."""
+        self.shot_callbacks.append(callback)
 
     def on_note(self, callback):
         """callback(kind, note): "posted" for a notification new on the phone, "removed" when it goes."""

@@ -9,10 +9,12 @@ import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.provider.MediaStore
 import android.provider.OpenableColumns
@@ -64,6 +66,45 @@ class PhoneFiles(private val context: Context) {
 
     private val resolver = context.contentResolver
     private val incoming = HashMap<String, Triple<Uri, OutputStream, Transfers.Progress>>()
+
+    private var shots: ContentObserver? = null
+    private var lastShot = 0L
+    private val shotThread by lazy { HandlerThread("realink-shots").apply { start() } }
+
+    /** Tell the PC about each new screenshot the moment MediaStore has it. */
+    fun watchScreenshots() {
+        if (shots != null || !photosAllowed(context)) return
+        lastShot = newestImage()
+        shots = object : ContentObserver(Handler(shotThread.looper)) {
+            override fun onChange(selfChange: Boolean) = try { newScreenshots() } catch (e: Exception) {}
+        }.also { resolver.registerContentObserver(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, true, it) }
+    }
+
+    fun stopWatching() {
+        shots?.let(resolver::unregisterContentObserver)
+        shots = null
+    }
+
+    private fun newestImage(): Long = resolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+        arrayOf(MediaStore.Images.Media._ID), null, null, "${MediaStore.Images.Media._ID} DESC")
+        ?.use { if (it.moveToFirst()) it.getLong(0) else 0L } ?: 0L
+
+    // shortcut: an image still being written when a later one lands is skipped; fine for screenshots, which come one at a time
+    private fun newScreenshots() {
+        resolver.query(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+            arrayOf(MediaStore.Images.Media._ID, MediaStore.Images.Media.DISPLAY_NAME,
+                MediaStore.Images.Media.RELATIVE_PATH, MediaStore.Images.Media.DATE_ADDED),
+            "${MediaStore.Images.Media._ID} > ?", arrayOf(lastShot.toString()), "${MediaStore.Images.Media._ID} ASC")?.use { c ->
+            while (c.moveToNext()) {
+                val id = c.getLong(0)
+                lastShot = maxOf(lastShot, id)
+                if (Transfers.isScreenshot(c.getString(2), c.getString(1))) {
+                    Bridge.send(msg("photo.new", "id" to id, "name" to (c.getString(1) ?: "Screenshot"),
+                        "date" to c.getLong(3) * 1000))
+                }
+            }
+        }
+    }
 
     fun photos(count: Int): JSONObject {
         val items = JSONArray()
