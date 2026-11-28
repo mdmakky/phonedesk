@@ -142,6 +142,7 @@ class MirrorService : Service() {
             }
         } catch (e: Exception) {
             // PC closed the window, Wi-Fi dropped, or the encoder failed: end the same way
+            android.util.Log.w("PhoneDesk", "screen sharing ended: ${e.javaClass.simpleName}: ${e.message}")
         } finally {
             Handler(Looper.getMainLooper()).post { stopSelf() }
         }
