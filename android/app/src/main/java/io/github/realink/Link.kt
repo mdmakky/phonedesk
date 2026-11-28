@@ -32,7 +32,14 @@ class Link(private val socket: SSLSocket) : Sender {
         return pending.removeFirst()
     }
 
-    fun close() = try { socket.close() } catch (e: IOException) {}
+    /** TLS close writes a close_notify, which Android forbids on the main thread; then close it off that thread. */
+    fun close() {
+        try {
+            socket.close()
+        } catch (e: android.os.NetworkOnMainThreadException) {
+            Thread { try { socket.close() } catch (e: Exception) {} }.start()
+        } catch (e: IOException) {}
+    }
 }
 
 /** The live link, shared by the service and the notification listener. */

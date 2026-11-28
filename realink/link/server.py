@@ -150,6 +150,7 @@ class LinkServer:
         """After video.ok the connection carries only binary packets, until it closes.
         The phone repeats the last frame on a still screen, so the idle timeout still holds."""
         reader = VideoReader()
+        log.info("screen video from %s", phone["name"])
         try:
             data = leftover
             while True:
@@ -163,4 +164,5 @@ class LinkServer:
         except (OSError, ssl.SSLError, ProtocolError):
             pass
         finally:
+            log.info("screen video from %s ended", phone["name"])
             self.on_video(phone["id"], None)
