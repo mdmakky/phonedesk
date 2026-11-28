@@ -6,14 +6,18 @@ import java.io.InputStream
 import java.io.OutputStream
 import javax.net.ssl.SSLSocket
 
+interface Sender {
+    fun send(message: JSONObject)
+}
+
 /** One open connection to the PC. Writes are thread-safe. */
-class Link(private val socket: SSLSocket) {
+class Link(private val socket: SSLSocket) : Sender {
     private val input: InputStream = socket.inputStream
     private val output: OutputStream = socket.outputStream
     private val reader = Frames.Reader()
     private val pending = ArrayDeque<JSONObject>()
 
-    fun send(message: JSONObject) = synchronized(output) {
+    override fun send(message: JSONObject) = synchronized(output) {
         output.write(Frames.encode(message))
         output.flush()
     }
@@ -33,8 +37,13 @@ class Link(private val socket: SSLSocket) {
 
 /** The live link, shared by the service and the notification listener. */
 object Bridge {
-    @Volatile var link: Link? = null
-    fun send(message: org.json.JSONObject) = try { link?.send(message) } catch (e: Exception) {}
+    @Volatile var link: Sender? = null
+    // Android calls listeners on the main thread, where network writes throw; one writer keeps order
+    private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
+
+    fun send(message: JSONObject) = writer.execute {
+        try { link?.send(message) } catch (e: Exception) {}
+    }
 }
 
 fun msg(type: String, vararg fields: Pair<String, Any?>) =

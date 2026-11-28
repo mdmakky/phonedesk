@@ -32,9 +32,8 @@ class LinkService : Service() {
     }
 
     @Volatile private var running = false
-    private var link: Link?
-        get() = Bridge.link
-        set(value) { Bridge.link = value }
+    @Volatile private var link: Link? = null
+        set(value) { field = value; Bridge.link = value }
     @Volatile private var battery: Pair<Int, Boolean>? = null
     private val pinger = Executors.newSingleThreadScheduledExecutor()
     private lateinit var store: Store

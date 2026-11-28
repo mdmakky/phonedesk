@@ -63,6 +63,11 @@ class Companion:
         phone = self.active()
         return list(phone["notes"].values()) if phone else []
 
+    def forget_note(self, note_id):
+        phone = self.active()
+        if phone and phone["notes"].pop(note_id, None) is not None:
+            self._changed()
+
     def notification_access(self):
         phone = self.active()
         return phone["access"] if phone else None
@@ -116,6 +121,7 @@ class CompanionNotifications:
 
     def dismiss(self, note_id):
         self.companion.send({"type": "notification.dismiss", "id": note_id})
+        self.companion.forget_note(note_id)  # hide now; the phone's "removed" confirms it later
 
     def reply(self, note_id, message):
         if message.strip():
