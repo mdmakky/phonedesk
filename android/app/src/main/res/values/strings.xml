@@ -1,4 +1,5 @@
 <resources>
     <!-- the product name is not final; change it here only -->
     <string name="app_name">PhoneDesk</string>
+    <string name="control_description">Lets clicks, swipes and typing on your PC\'s view of this screen reach the phone. PhoneDesk only acts when your PC sends input while you mirror the screen; it reads nothing on its own.</string>
 </resources>

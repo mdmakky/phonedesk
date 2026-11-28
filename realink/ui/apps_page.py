@@ -9,9 +9,12 @@ from gi.repository import Gdk, GLib
 from ..engine.bus import EngineError
 from .. import settings
 from ..autostart import ROOT
-from ..engine.mirror import ENABLE, Mirror, launcher_entry
+import re
+
+from ..engine.mirror import ENABLE, App, Mirror, launcher_entry
 from .widgets import Adw, Gtk, label
 
+PHONE_ICONS = Path.home() / ".cache/realink/phone-app-icons"
 LAUNCHERS = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "applications"
 
 
@@ -22,6 +25,7 @@ class AppsPage(Gtk.Box):
         self.toast, self.mirror = toast, mirror or Mirror()
         self.addresses, self.serial, self.all_apps, self.busy = [], None, [], False
         self.icons = {}
+        self.companion, self.via_phone, self.show_screen = None, False, lambda: None  # set by the app
 
         title = label("page-title", "Apps")
         title.set_hexpand(True)
@@ -69,7 +73,7 @@ class AppsPage(Gtk.Box):
         scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, child=sections)
         for w in (header, self.status, self.form, self.search, scroll):
             self.append(w)
-        self.connect("map", lambda _w: self.serial or self.load())
+        self.connect("map", lambda _w: self.serial or self.via_phone or self.load())
 
     def _grid(self):
         grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START,
@@ -78,7 +82,7 @@ class AppsPage(Gtk.Box):
         return grid
 
     def set_addresses(self, addresses):
-        if addresses != self.addresses:
+        if not self.via_phone and addresses != self.addresses:
             self.addresses, self.serial, self.all_apps = addresses, None, []
             self.screen_button.set_sensitive(False)
             self._fill()
@@ -108,6 +112,9 @@ class AppsPage(Gtk.Box):
         threading.Thread(target=run, daemon=True).start()
 
     def load(self):
+        if self.companion and self.companion.active():
+            self._load_from_phone()
+            return
         if not self.mirror.installed():
             self.status.set_label("scrcpy is not installed. See README.md, section Screen mirroring.")
             return
@@ -126,6 +133,34 @@ class AppsPage(Gtk.Box):
             return serial, mirror.apps(serial), mirror.recent(serial)
 
         self._background("Looking for the phone…", work, self._loaded)
+
+    def _load_from_phone(self):
+        """The PhoneDesk phone app lists its apps itself; no adb."""
+        companion = self.companion
+
+        def work():
+            apps, icons = [], {}
+            PHONE_ICONS.mkdir(parents=True, exist_ok=True)
+            for package, name, png in companion.apps():
+                if not re.fullmatch(r"[\w.]+", package):
+                    continue
+                apps.append(App(name, package))
+                if png:
+                    path = PHONE_ICONS / f"{package}.png"
+                    path.write_bytes(png)
+                    icons[package] = path
+            return apps, icons
+
+        def done(result, error):
+            self.via_phone = result is not None
+            self.all_apps, self.icons = result or ([], {})
+            self.recent = []
+            self.form.set_visible(False)
+            self.screen_button.set_sensitive(self.via_phone)
+            self.search.set_visible(bool(self.all_apps))
+            self._fill()
+
+        self._background("Getting the phone's apps\u2026", work, done)
 
     def _loaded(self, result, error):
         self.form.set_visible(error is not None)
@@ -235,6 +270,15 @@ class AppsPage(Gtk.Box):
 
     def open_app(self, app):
         """Open one app in its own window, or the whole screen when app is None."""
+        if self.via_phone:
+            try:
+                if app:
+                    self.companion.open_app(app.package)
+            except EngineError as e:
+                self.toast(str(e))
+                return
+            self.show_screen()
+            return
         if not self.serial:
             self.load()
             return

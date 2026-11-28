@@ -154,6 +154,7 @@ class MainActivity : ComponentActivity() {
         "data" -> runtime.launch(PhoneData.PERMISSIONS)
         "photos" -> runtime.launch(arrayOf(PhoneFiles.PHOTO_PERMISSION))
         "dnd" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
+        "control" -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         "battery" -> @Suppress("BatteryLife") startActivity(
             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         else -> Unit
@@ -166,6 +167,7 @@ class MainActivity : ComponentActivity() {
         "data" to PhoneData.granted(this),
         "photos" to PhoneFiles.photosAllowed(this),
         "dnd" to PhoneStatus.dndAllowed(this),
+        "control" to RealinkAccessibility.granted(this),
         "battery" to getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
     )
 

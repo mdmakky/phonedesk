@@ -365,6 +365,7 @@ class App(Adw.Application):
         self.companion.sms_callbacks.append(self._sms)  # desktop alerts for new SMS
         self.companion.on_file(lambda path: self.toast(f"Received {path.name} in Downloads"))
         self.companion.on_clipboard(self._phone_clipboard)
+        self.apps.companion, self.apps.show_screen = self.companion, self._mirror
         self.companion.on_mirror_stopped(lambda reason: self.mirror_window and self.mirror_window.ended(reason))
         if self.calls:
             self.calls.bluetooth_book = not self.pairing.phones()
