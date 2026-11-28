@@ -47,3 +47,73 @@ class CompanionTest(unittest.TestCase):
         from realink.engine.bus import EngineError
         with self.assertRaises(EngineError):
             self.c.ring()
+
+
+import base64
+import tempfile
+from pathlib import Path
+
+from realink.engine.phone import CompanionNotifications
+
+PNG = base64.b64encode(bytes.fromhex(
+    "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+    "0000000d4944415478da63f8ffff3f0005fe02fea7d6a4b20000000049454e44ae426082")).decode()
+
+
+def note(i, **extra):
+    return {"id": i, "app": "Chat", "title": "Ayesha", "text": "hi", "icon": "", "dismissable": True,
+            "replyable": True, **extra}
+
+
+class NotificationsTest(unittest.TestCase):
+    def setUp(self):
+        self.server = FakeServer()
+        self.server.up.add("p1")
+        self.c = Companion(self.server)
+        self.c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        self.dir = tempfile.TemporaryDirectory()
+        self.n = CompanionNotifications(self.c, Path(self.dir.name))
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def send(self, kind, **fields):
+        self.c.handle("message", {"phone": "p1", "type": kind, **fields})
+
+    def test_snapshot_post_update_remove(self):
+        self.send("notifications.all", items=[note("a"), note("b", title="<b>x & y</b>")])
+        self.assertEqual([x.id for x in self.n.list()], ["b", "a"])  # newest first
+        self.assertEqual(self.n.list()[0].title, "<b>x & y</b>")
+        self.send("notification.posted", **note("a", text="updated"))
+        self.assertEqual([(x.id, x.text) for x in self.n.list()], [("a", "updated"), ("b", "hi")])
+        self.send("notification.removed", id="b")
+        self.assertEqual([x.id for x in self.n.list()], ["a"])
+        self.assertTrue(self.n.list()[0].reply_id)
+
+    def test_bad_items_are_skipped_and_icons_cached(self):
+        self.send("notifications.all", items=[{"id": 3}, note("ok", icon=PNG), note("bad", icon="!!notbase64"),
+                                              note("big", text="x" * 9000), "junk"])
+        got = {x.id: x for x in self.n.list()}
+        self.assertEqual(sorted(got), ["bad", "big", "ok"])
+        self.assertTrue(Path(got["ok"].icon_path).is_file())
+        self.assertEqual(got["bad"].icon_path, "")
+        self.assertEqual(len(got["big"].text), 4000)
+
+    def test_actions_go_to_the_phone(self):
+        self.send("notifications.all", items=[note("a"), note("b", dismissable=False)])
+        self.n.reply("a", "on my way")
+        self.n.reply("a", "   ")
+        self.n.dismiss("a")
+        self.n.clear()
+        self.assertEqual(self.server.sent, [
+            ("p1", {"type": "notification.reply", "id": "a", "text": "on my way"}),
+            ("p1", {"type": "notification.dismiss", "id": "a"}),
+            ("p1", {"type": "notification.dismiss", "id": "a"})])
+
+    def test_access_flag_and_offline_clears(self):
+        self.assertIsNone(self.c.notification_access())
+        self.send("notifications.access", granted=False)
+        self.assertFalse(self.c.notification_access())
+        self.send("notifications.all", items=[note("a")])
+        self.c.handle("offline", {"id": "p1"})
+        self.assertEqual(self.n.list(), [])
