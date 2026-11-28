@@ -107,8 +107,7 @@ class NotificationsTest(unittest.TestCase):
         self.n.clear()
         self.assertEqual(self.server.sent, [
             ("p1", {"type": "notification.reply", "id": "a", "text": "on my way"}),
-            ("p1", {"type": "notification.dismiss", "id": "a"}),
-            ("p1", {"type": "notification.dismiss", "id": "a"})])
+            ("p1", {"type": "notification.dismiss", "id": "a"})])  # clear skips what is already gone
 
     def test_access_flag_and_offline_clears(self):
         self.assertIsNone(self.c.notification_access())
@@ -116,4 +115,11 @@ class NotificationsTest(unittest.TestCase):
         self.assertFalse(self.c.notification_access())
         self.send("notifications.all", items=[note("a")])
         self.c.handle("offline", {"id": "p1"})
+        self.assertEqual(self.n.list(), [])
+
+    def test_dismiss_hides_at_once(self):
+        self.send("notifications.all", items=[note("a"), note("b")])
+        self.n.dismiss("a")
+        self.assertEqual([x.id for x in self.n.list()], ["b"])
+        self.n.clear()
         self.assertEqual(self.n.list(), [])
