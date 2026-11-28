@@ -31,6 +31,12 @@ class Link(private val socket: SSLSocket) {
     fun close() = try { socket.close() } catch (e: IOException) {}
 }
 
+/** The live link, shared by the service and the notification listener. */
+object Bridge {
+    @Volatile var link: Link? = null
+    fun send(message: org.json.JSONObject) = try { link?.send(message) } catch (e: Exception) {}
+}
+
 fun msg(type: String, vararg fields: Pair<String, Any?>) =
     JSONObject().put("type", type).apply { fields.forEach { (k, v) -> put(k, v) } }
 
