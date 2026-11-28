@@ -22,7 +22,7 @@ Two apps: a GTK 4 / libadwaita desktop app whose layout follows the Windows Phon
 - Android limits: screen mirroring needs the user's consent each time it starts; no separate window per phone app; background apps cannot read the clipboard; deleting media owned by other apps needs a confirmation on the phone.
 - Permissions are many and sensitive (notifications including OTPs, SMS, contacts, call log, photos, phone state, do not disturb, accessibility for remote control); each must be explained plainly at the moment it is asked.
 - The product name is PhoneDesk (chosen 2026-11-28; `phonedesk.com/.app/.io` are taken, `phonedesk.org` looked free; an unrelated GitHub project of the same name turns an Android phone into a Windows desk display). Internal ids stay `io.github.realink` so existing installs and pairings keep working.
-- Open source license: not chosen yet.
+- Open source license: MIT (chosen 2026-11-28); the bundled Inter font is SIL OFL 1.1.
 
 ## Brand Commitments
 - Feel: smooth and premium; motion follows the installed `apple-design` skill (critically damped springs, immediate press feedback, interruptible, reduced-motion fallbacks).

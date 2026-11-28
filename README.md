@@ -43,4 +43,8 @@ Screen mirroring asks for Android's consent each time it starts. Control (clicks
     python3 -m unittest discover -s tests -v
     cd android && ./gradlew testDebugUnitTest
 
-Design notes and plans are in `docs/superpowers/`. Inter (in the phone app) is under the SIL Open Font License, see `docs/licenses/Inter-OFL.txt`.
+Design notes and plans are in `docs/superpowers/`.
+
+## License
+
+MIT, see `LICENSE`. The Inter font bundled in the phone app is under the SIL Open Font License 1.1, see `docs/licenses/Inter-OFL.txt`.

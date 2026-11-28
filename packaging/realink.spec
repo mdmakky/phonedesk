@@ -2,7 +2,7 @@ Name:           realink
 Version:        0.1.0
 Release:        1%{?dist}
 Summary:        Use an Android phone from the GNOME desktop without an account
-License:        LicenseRef-Not-Specified
+License:        MIT
 Source0:        %{name}-%{version}.tar.gz
 BuildArch:      noarch
 
@@ -32,6 +32,7 @@ install -Dm644 data/icons/phonedesk.svg %{buildroot}%{_datadir}/icons/hicolor/sc
 install -Dm644 data/icons/phonedesk-symbolic.svg %{buildroot}%{_datadir}/icons/hicolor/symbolic/apps/io.github.realink-symbolic.svg
 
 %files
+%license LICENSE
 %{_bindir}/%{name}
 %{_datadir}/%{name}
 %{_datadir}/applications/io.github.realink.desktop
