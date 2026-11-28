@@ -133,8 +133,8 @@ class SidePanel(Gtk.Box):
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
         card.add_css_class("note-card")
         card.add_css_class("player")
-        self.art = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, width_request=52, height_request=52)
-        self.art.set_size_request(52, 52)
+        # Gtk.Image draws any picture at pixel_size; a Gtk.Picture would grow to the art's own size
+        self.art = Gtk.Image(pixel_size=48)
         art_frame = Gtk.Box(valign=Gtk.Align.CENTER)
         art_frame.add_css_class("player-art")
         art_frame.set_overflow(Gtk.Overflow.HIDDEN)
@@ -193,7 +193,7 @@ class SidePanel(Gtk.Box):
         art = self.companion.art()
         if art != getattr(self, "art_path", None):
             self.art_path = art
-            self.art.set_filename(art)
+            self.art.set_from_file(art)
             self.art.get_parent().set_visible(bool(art))
         self.play_pause.set_icon_name("media-playback-pause-symbolic" if player["playing"]
                                       else "media-playback-start-symbolic")
