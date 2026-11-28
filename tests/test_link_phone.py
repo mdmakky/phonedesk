@@ -458,3 +458,19 @@ class LinkAndWallpaperTest(unittest.TestCase):
         self.assertEqual(c.wallpaper(), [])
         c.handle("message", {"phone": "p1", "type": "wallpaper", "colors": ["#1a2b3c", "red", "#ABCDEF", "#000000", "#111111"]})
         self.assertEqual(c.wallpaper(), ["#1a2b3c", "#ABCDEF", "#000000"])
+
+
+class TwoPhonesTest(unittest.TestCase):
+    def test_preferred_phone_wins_while_connected(self):
+        server = FakeServer()
+        server.up.update({"p1", "p2"})
+        c = Companion(server)
+        c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        c.handle("online", {"id": "p2", "name": "Pixel", "model": ""})
+        self.assertEqual(c.active()["id"], "p1")
+        c.preferred = "p2"
+        self.assertEqual(c.active()["id"], "p2")
+        c.ring()
+        self.assertEqual(server.sent[-1][0], "p2")
+        c.handle("offline", {"id": "p2"})
+        self.assertEqual(c.active()["id"], "p1")
