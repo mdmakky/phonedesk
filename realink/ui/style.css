@@ -89,3 +89,14 @@ window.rl.dark { background: linear-gradient(170deg, #232427, #1f1f20 60%, #2221
 .rl flowboxchild { padding: 0; margin: 0 0 8px; border-radius: 4px; }
 .rl flowboxchild:hover { background: alpha(currentColor, .06); }
 .rl list > row { min-height: 0; }
+
+/* in-call view, sizes from the reference ExpandedPhoneCallView */
+.rl .call-card { min-height: 178px; border-radius: 8px; border: 0.5px solid alpha(currentColor, .12);
+  background: alpha(currentColor, .04); }
+.rl .call-name { font-size: 1.35em; font-weight: 600; margin-top: 8px; }
+.rl button.call-control { min-width: 44px; min-height: 44px; border-radius: 99px; padding: 0;
+  background: alpha(currentColor, .1); box-shadow: none; }
+.rl button.call-control:checked { background: @accent_bg_color; color: @accent_fg_color; }
+.rl button.call-control.end { background: #c42b1c; color: white; }
+.rl button.call-control.answer { background: #2fb457; color: white; }
+.rl .tones { font-size: 20px; min-height: 26px; letter-spacing: .08em; }
