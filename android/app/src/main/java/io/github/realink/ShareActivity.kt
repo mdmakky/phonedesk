@@ -7,7 +7,7 @@ import android.os.Bundle
 import android.widget.Toast
 import kotlin.concurrent.thread
 
-/** "REA Link" in the phone's Share menu: files go to the PC, text goes to the PC clipboard. */
+/** "PhoneDesk" in the phone's Share menu: files go to the PC, text goes to the PC clipboard. */
 class ShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

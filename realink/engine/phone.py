@@ -1,4 +1,4 @@
-"""The REA Link phone app, reached through LinkServer. Same shape as the other engine classes."""
+"""The PhoneDesk phone app, reached through LinkServer. Same shape as the other engine classes."""
 import base64
 import binascii
 import hashlib
@@ -124,7 +124,7 @@ class Companion:
     def send(self, message):
         phone = self.active()
         if not phone or not self.server.send(phone["id"], message):
-            raise EngineError("The REA Link phone app is not connected")
+            raise EngineError("The PhoneDesk phone app is not connected")
 
     def active(self):
         return next(iter(self.phones.values()), None)

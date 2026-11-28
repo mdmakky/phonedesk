@@ -29,7 +29,7 @@ def present(parent, pairing, identity, port, pc_name):
     text = pairing.qr_text(local_address(), port, identity.fingerprint, code, pc_name)
     box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin_top=12, margin_bottom=24,
                   margin_start=24, margin_end=24)
-    box.append(label("body", "Open REA Link on your phone and scan this code. "
+    box.append(label("body", "Open PhoneDesk on your phone and scan this code. "
                              "Keep both on the same Wi-Fi."))
     try:
         picture = Gtk.Picture.new_for_paintable(qr_texture(text))
