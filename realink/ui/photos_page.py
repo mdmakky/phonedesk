@@ -134,7 +134,8 @@ class PhotosPage(Gtk.Box):
         except GLib.Error as e:
             self.toast(f"Could not copy: {e.message}")
             return
-        self.get_clipboard().set_texture(texture)
+        # PyGObject has no set_texture; a content provider holding the texture is the same thing
+        self.get_clipboard().set_content(Gdk.ContentProvider.new_for_value(texture))
         self.toast("Photo copied")
 
     def _save(self):
