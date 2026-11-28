@@ -123,3 +123,9 @@ window.mirror .mirror-bar separator { background: rgba(255, 255, 255, .14); min-
 .rl .player-title { font-weight: 600; }
 .rl .player-time { font-size: 12px; font-feature-settings: "tnum"; opacity: .7; min-width: 34px; }
 .rl .player scale { padding: 0; }
+
+/* Messages: conversation list (virtual) */
+.rl .conversations { background: none; }
+.rl .conversations > row { padding: 0; border-radius: 6px; }
+.rl .conversations box.current { background: alpha(currentColor, .09); border-radius: 6px; }
+.rl .conversations box.unread .conversation-name { font-weight: 700; }
