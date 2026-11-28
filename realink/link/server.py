@@ -44,6 +44,13 @@ class LinkServer:
             for conn in list(self.links.values()):
                 _hang_up(conn)
 
+    def disconnect(self, phone_id):
+        """Hang up a phone's link, for example after it was removed."""
+        with self.lock:
+            conn = self.links.get(phone_id)
+        if conn is not None:
+            _hang_up(conn)
+
     def connected(self):
         with self.lock:
             return set(self.links)

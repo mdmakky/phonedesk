@@ -1,27 +1,37 @@
 # PhoneDesk
 
-Use an Android phone from a GNOME desktop without any account: notifications, file sharing, recent photos, clipboard text to the phone, media control, battery, ring, and calls over Bluetooth with call history and contacts, SMS, screen mirroring and phone apps in their own windows.
+Use your Android phone from your Linux desktop, with no account and no cloud: notifications with replies, SMS, calls over Bluetooth with call history and contacts, recent photos, files both ways, clipboard, do not disturb, ringer and media controls, and the phone screen in a window you can click and type into.
 
-## Requirements
+Two apps talk directly over your Wi-Fi with an encrypted connection that is pinned at pairing:
 
-    sudo dnf install kdeconnectd fuse-sshfs bluez-obexd
+- **PC app** (this repository, `realink/`): GTK 4 and libadwaita, for GNOME on Fedora.
+- **Phone app** (`android/`): Kotlin and Jetpack Compose, Android 10 or newer. No Developer options or USB debugging needed.
 
-Install KDE Connect on the phone and keep both on the same Wi-Fi. For calls, pair the phone over Bluetooth and allow contact and call history sharing.
+## PC requirements
+
+    sudo dnf install python3-gobject gtk4 libadwaita qrencode openssl avahi \
+        gstreamer1-plugins-base gstreamer1-plugins-bad-free gstreamer1-plugin-gtk4 gstreamer1-plugin-openh264 \
+        bluez-obexd
+
+Calls use Bluetooth: pair the phone with the PC in GNOME Settings and allow contact and call history sharing.
 
 ## Run
 
     python3 -m realink
-    ./install.sh      # add to the app launcher
+    ./install.sh      # adds PhoneDesk and its icon to the app launcher
 
-## Screen mirroring
+Closing the window keeps PhoneDesk running so incoming calls and messages can alert you. Quit from the ⋮ menu. **Settings** has start at login, theme, accent colour, message alerts and linked phones.
 
-Needs the official [scrcpy](https://github.com/Genymobile/scrcpy/releases) Linux build (tested with 5.0.1) unpacked into `~/.local/share/realink/scrcpy`; check its SHA-256 against `SHA256SUMS.txt` first. On the phone turn on Developer options > Wireless debugging and pair from the Apps tab. A paired computer can control the phone, so use it only on a trusted network and turn it off when done.
+## Phone app
 
-App icons are optional: run `realink/android/build.sh` once (needs a JDK and the Android SDK). It builds a small helper that runs on the phone over `adb`, draws the icons, and is deleted again. Icons are cached in `~/.cache/realink/icons`.
+Build it with JDK 17 and the Android SDK:
 
-Closing the window keeps PhoneDesk running so incoming calls raise a desktop notification with Answer and Hang up. Quit from the ⋮ menu. **Start at login** is in the same menu. Run `./install.sh` once, or GNOME may not show the notifications.
+    cd android
+    ./gradlew assembleDebug    # app/build/outputs/apk/debug/app-debug.apk
 
-**⋮ > Settings** has start at login, new SMS alerts, accent colour and unpair. Picture messages show a preview; click to open. Photo thumbnails are cached in `~/.cache/realink/thumbs`.
+Install the APK, open PhoneDesk on the phone and scan the code from **Show pairing code** on the PC. The phone app then walks through each permission with one sentence on what it enables. On Android 13 and newer, sideloaded apps need **Settings › Apps › PhoneDesk › ⋮ › Allow restricted settings** before notification and control access can be turned on.
+
+Screen mirroring asks for Android's consent each time it starts. Control (clicks, swipes, typing) uses an accessibility service that acts only on input sent from the PC.
 
 ## Install as a package
 
@@ -31,5 +41,6 @@ Closing the window keeps PhoneDesk running so incoming calls raise a desktop not
 ## Test
 
     python3 -m unittest discover -s tests -v
+    cd android && ./gradlew testDebugUnitTest
 
-See `docs/superpowers/specs/`.
+Design notes and plans are in `docs/superpowers/`. Inter (in the phone app) is under the SIL Open Font License, see `docs/licenses/Inter-OFL.txt`.

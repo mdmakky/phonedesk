@@ -1,34 +1,17 @@
 import unittest
 
-from realink.engine.bus import EngineError
-from realink.engine.devices import Device
 from realink.engine.calls import Call
 from realink.ui.state import call_ended, ringing, view_state
 
 
-class Stub:
-    def __init__(self, devices=(), error=None):
-        self.devices, self.error = devices, error
-
-    def list(self):
-        if self.error:
-            raise self.error
-        return list(self.devices)
-
-    def active(self):
-        paired = [d for d in self.list() if d.pair_state == 3]
-        return max(paired, key=lambda d: d.reachable, default=None)
-
-
 class ViewStateTest(unittest.TestCase):
     def test_states(self):
-        gone = Device("a", "P", False, 3, "")
-        here = Device("b", "P", True, 3, "")
-        new = Device("c", "P", True, 0, "")
-        self.assertEqual(view_state(Stub(error=EngineError("x"))), ("no-engine", None))
-        self.assertEqual(view_state(Stub([new])), ("setup", None))
-        self.assertEqual(view_state(Stub([gone])), ("offline", gone))
-        self.assertEqual(view_state(Stub([gone, here])), ("ready", here))
+        s20 = {"id": "p1", "name": "S20", "model": "SM"}
+        self.assertEqual(view_state([], None), ("setup", None))
+        self.assertEqual(view_state([s20], None), ("offline", s20))
+        self.assertEqual(view_state([s20], {**s20, "battery": 50}), ("ready", {**s20, "battery": 50}))
+        # a phone connected but no longer in the list (just removed) is not shown
+        self.assertEqual(view_state([], s20), ("setup", None))
 
 
 class CallEndedTest(unittest.TestCase):

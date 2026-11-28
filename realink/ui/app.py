@@ -8,41 +8,35 @@ from gi.repository import Gdk, Gio, GLib
 from .. import settings
 from ..engine.bus import Bus, EngineError
 from ..engine.calls import SERVICE as TELEPHONY, Calls
-from ..engine.devices import Devices
 from ..engine.phone import Companion, CompanionMessages, CompanionPhotos, send_clipboard, send_files
 from ..link.announce import announce
 from ..link.identity import ensure_identity
 from ..link.pairing import Pairing
 from ..link.server import LinkServer
 from ..engine.phonebook import name_lookup
-from ..engine.features import Features
-from ..engine.messages import Messages, is_new_sms
-from ..engine.notifications import Notifications
+from ..engine.messages import is_new_sms
 from .apps_page import AppsPage
 from .mirror_window import MirrorWindow
 from . import pair_page
 from .calls_page import CallsPage
 from .messages_page import MessagesPage
-from .onboarding import Onboarding
 from .photos_page import PhotosPage
 from .settings_page import SettingsPage
 from .side_panel import SidePanel
 from .state import view_state
-from .widgets import Adw, Gtk, button
+from .widgets import Adw, Gtk
 
-STARTUP_GRACE = 6  # seconds
-NO_ENGINE = "KDE Connect service is not available. Install it with: sudo dnf install kdeconnectd"
 
 
 class App(Adw.Application):
-    def __init__(self, background=False):
+    def __init__(self, background=False, open_app=None):
         super().__init__(application_id="io.github.realink")
+        self.wanted_app = open_app  # a phone app a desktop launcher asked for, opened once the phone connects
         self.start_hidden, self.name_of = background, lambda number: number
         self.started_ms, self.alerted = int(time.time() * 1000), set()
         self.settings, self.accent_css = settings.load(), None
-        self.started = time.monotonic()
-        self.window = self.bus = self.devices = self.device = None
-        self.watched, self.pending = set(), False
+        self.window = self.phone = None
+        self.pending = False
 
     def do_activate(self):
         hidden = False
@@ -77,6 +71,9 @@ class App(Adw.Application):
             action.connect("activate", lambda *_a, h=handler: h())
             self.add_action(action)
             self.set_accels_for_action(f"app.{name}", accels)
+        open_app = Gio.SimpleAction.new("open-app", GLib.VariantType("s"))
+        open_app.connect("activate", lambda _a, package: self._open_phone_app(package.get_string()))
+        self.add_action(open_app)
         show = Gio.SimpleAction.new("show", None)
         show.connect("activate", lambda *_: self.window.present())
         self.add_action(show)
@@ -118,24 +115,15 @@ class App(Adw.Application):
         self._style()
         self._apply_settings(self.settings)
         self.toasts = Adw.ToastOverlay()
-        self.stack = Gtk.Stack()
-        self.stack.add_named(Adw.StatusPage(title="Not available", description=NO_ENGINE,
-                                            icon_name="dialog-warning-symbolic"), "no-engine")
-        try:
-            self.bus = Bus()
-            self.devices = Devices(self.bus)
-            self.devices.on_change(self.queue_refresh)
-        except EngineError:
-            pass
-        self.setup = Onboarding(self.devices, self.guard)
-        pair = Adw.PreferencesGroup(title="Or use the PhoneDesk phone app",
-                                    description="No KDE Connect needed. Install PhoneDesk on the phone, then scan a code.")
-        start = Gtk.Button(label="Show pairing code", halign=Gtk.Align.START)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
+        start = Gtk.Button(label="Show pairing code", halign=Gtk.Align.CENTER)
         start.add_css_class("suggested-action")
+        start.add_css_class("pill")
         start.connect("clicked", lambda _b: self._pair())
-        pair.add(start)
-        self.setup.add(pair)
-        self.stack.add_named(self._with_header(self.setup), "setup")
+        setup = Adw.StatusPage(icon_name="io.github.realink", title="Link your Android phone", child=start,
+                               description="Install PhoneDesk on the phone, open it and scan the code. "
+                                           "Keep both on the same Wi-Fi. No account needed.")
+        self.stack.add_named(self._with_header(setup), "setup")
         self.stack.add_named(self._main_view(), "main")
         self._start_link()
         self.settings_page.on_pair = self._pair
@@ -152,7 +140,6 @@ class App(Adw.Application):
             self.window.add_breakpoint(narrow)
             self.window.set_size_request(900, 600)
         GLib.timeout_add_seconds(10, self._tick)
-        GLib.timeout_add_seconds(STARTUP_GRACE + 1, lambda: self.queue_refresh() and False)
 
     def _with_header(self, child, header=None):
         view = Adw.ToolbarView(content=child)
@@ -285,7 +272,7 @@ class App(Adw.Application):
         return box
 
     def _settings(self):
-        self.settings_page.show_for(self.device.name if self.device else None)
+        self.settings_page.show_for(self.phone["name"] if self.phone else None)
         self.body.set_visible_child_name("settings")
 
     def _apply_settings(self, values):
@@ -307,8 +294,9 @@ class App(Adw.Application):
                 display, self.accent_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 1)
 
     def _unpair(self):
-        if self.device:
-            self.guard(self.devices.unpair, self.device.id)
+        if self.phone:
+            self.pairing.forget(self.phone["id"])
+            self.link.disconnect(self.phone["id"])  # the phone then hears it is unknown and forgets the PC too
             self.body.set_visible_child_name("phone")
             self.queue_refresh()
 
@@ -330,10 +318,17 @@ class App(Adw.Application):
                 self.mirror_window.open()
             else:
                 self.mirror_window.present()
-        elif self.apps.serial:
-            self.apps.open_app(None)
         else:
-            self.tabs["Apps"].set_active(True)  # shows how to connect
+            self.toast("Your phone is not connected")
+
+    def _open_phone_app(self, package):
+        if not self._own():
+            self.wanted_app = package
+            self.toast("Opening it when your phone connects")
+            return
+        self.wanted_app = None
+        self.guard(self.companion.open_app, package)
+        self._mirror()
 
     def _mirror_closed(self):
         self.mirror_window = None
@@ -345,7 +340,7 @@ class App(Adw.Application):
             window.feed(item)
 
     def _start_link(self):
-        """The connection to our own phone app. KDE Connect keeps working beside it."""
+        """The connection to the PhoneDesk phone app."""
         self.companion, self.link, self.withdraw, self.pair_dialog = None, None, None, None
         self.mirror_window = None
         folder = Path(GLib.get_user_data_dir()) / "realink"
@@ -404,10 +399,13 @@ class App(Adw.Application):
         self.badge.set_label(str(min(count, 99)))
         self.badge.set_visible(count > 0)
 
+    def _own(self):
+        return self.companion is not None and self.companion.active() is not None
+
     def _reload(self):
         self.side.shown = None
         self.refresh()
-        if self.device and self.device.reachable:
+        if self._own():
             self.photos.reload()
             self.messages.load()
             if self.calls:
@@ -434,72 +432,43 @@ class App(Adw.Application):
 
     def refresh(self):
         self.pending = False
-        state, self.device = view_state(self.devices) if self.devices else ("no-engine", None)
-        self.stack.set_visible_child_name("main" if state in ("ready", "offline") else state)
-        if state == "setup":
-            self.guard(self.setup.refresh)
-        elif self.device:
-            self._watch(self.device.id)
-            self.side.addresses = self.devices.addresses(self.device.id)
-            own = self.companion is not None and self.companion.active() is not None
-            # a paired phone app usually connects within seconds; don't flash KDE data meanwhile
-            waiting = not own and self.companion is not None and bool(self.pairing.phones()) \
-                and time.monotonic() - self.started < STARTUP_GRACE
-            self.side.waiting = waiting  # must be set before the panel draws
-            self.side.show(self.bus, self.device)
+        phones = self.pairing.phones() if self.link else []
+        state, self.phone = view_state(phones, self.companion.active() if self.companion else None)
+        self.stack.set_visible_child_name("setup" if state == "setup" else "main")
+        if self.phone:
+            own = state == "ready"
+            self.side.show(self.phone, own)
             if own:
-                self.photos.set_device(None, "companion", CompanionPhotos(self.companion))
-            elif not waiting:
-                self.photos.set_device(self.bus, self.device.id)
-            if waiting:
-                pass
-            elif own:
-                self.messages.set_device(None, "companion", CompanionMessages(self.companion))
-            else:
-                self.messages.set_device(self.bus, self.device.id)
+                self.photos.set_device(self.phone["id"], CompanionPhotos(self.companion))
+                self.messages.set_device(self.phone["id"], CompanionMessages(self.companion))
             if self.calls:
                 wanted = self.companion.phonebook if own else None
                 if self.calls.fetch_phonebook != wanted:
                     self.calls.fetch_phonebook = wanted
                     self.calls.load()
-            self.apps.set_addresses(self.devices.addresses(self.device.id))
-            self.apps.set_sensitive(state == "ready")
-            self.messages.set_sensitive(state == "ready")
-            self.photos.set_sensitive(state == "ready")
-            if state == "ready":
+            for page in (self.apps, self.messages, self.photos):
+                page.set_sensitive(own)
+            if own:
                 self.photos.load_once()
+                if self.wanted_app:
+                    self._open_phone_app(self.wanted_app)
         return False
 
-    def _watch(self, device_id):
-        if device_id in self.watched:
-            return
-        self.watched.add(device_id)
-        features = Features(self.bus, device_id)
-        features.on_change(self.queue_refresh)
-        features.on_file_received(lambda url: self.toast(f"Received {Gio.File.new_for_uri(url).get_basename()}"))
-        Notifications(self.bus, device_id).on_change(self.queue_refresh)
-        Messages(self.bus, device_id).on_message(self._sms)
-        self.guard(features.request_players)
-
     def _send(self, files):
-        own = self.companion is not None and self.companion.active() is not None
-        if not own and (not self.device or not self.device.reachable):
-            self.toast("Phone not reachable")
+        if not self._own():
+            self.toast("Your phone is not connected")
             return False
         paths = [f.get_path() for f in files if f.get_path()]
         if not paths:
             self.toast("Only local files can be sent")
             return False
-        if self.companion and self.companion.active():
-            def work():
-                try:
-                    send_files(self.companion, paths)
-                    GLib.idle_add(lambda: self.toast(f"Sent {len(paths)} file(s)") and False)
-                except (EngineError, OSError) as e:
-                    GLib.idle_add(lambda: self.toast(f"Could not send: {e}") and False)
-            threading.Thread(target=work, daemon=True).start()
-        else:
-            self.guard(Features(self.bus, self.device.id).send_files, paths)
+        def work():
+            try:
+                send_files(self.companion, paths)
+                GLib.idle_add(lambda: self.toast(f"Sent {len(paths)} file(s)") and False)
+            except (EngineError, OSError) as e:
+                GLib.idle_add(lambda: self.toast(f"Could not send: {e}") and False)
+        threading.Thread(target=work, daemon=True).start()
         self.toast(f"Sending {len(paths)} file(s)")
         return True
 
@@ -519,12 +488,12 @@ class App(Adw.Application):
                 text = clipboard.read_text_finish(result)
             except GLib.Error:
                 text = None
-            if not text or not self.device:
+            if not text:
                 self.toast("Clipboard has no text")
                 return
-            if self.companion and self.companion.active():
-                self.guard(send_clipboard, self.companion, text)
-            else:
-                self.guard(Features(self.bus, self.device.id).send_clipboard, text)
+            if not self._own():
+                self.toast("Your phone is not connected")
+                return
+            self.guard(send_clipboard, self.companion, text)
             self.toast("Clipboard text sent")
         clipboard.read_text_async(None, done)
