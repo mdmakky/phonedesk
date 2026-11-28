@@ -207,3 +207,75 @@ class PhonebookTest(unittest.TestCase):
         c.handle("online", {"id": "p1", "name": "S20", "model": ""})
         with self.assertRaises(EngineError):
             c.phonebook(timeout=0.2)
+
+
+from realink.engine.phone import CompanionPhotos
+
+
+class PhotosTest(unittest.TestCase):
+    def setUp(self):
+        self.server = FakeServer()
+        self.server.up.add("p1")
+        self.c = Companion(self.server)
+        self.c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        self.dir = tempfile.TemporaryDirectory()
+        self.p = CompanionPhotos(self.c, Path(self.dir.name))
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def test_list_and_thumbnail_round_trip(self):
+        self.c.handle("message", {"phone": "p1", "type": "photos", "items": [
+            {"id": 5, "name": "a.jpg", "date": 2, "size": 10, "mime": "image/jpeg"}, {"id": "x"}]})
+        self.assertEqual([x["id"] for x in self.p.items()], [5])
+        jpg = base64.b64encode(b"\xff\xd8thumb").decode()
+        threading.Timer(0.1, lambda: self.c.handle("message", {"phone": "p1", "type": "photo.thumb", "id": 9, "data": "x"})).start()
+        threading.Timer(0.15, lambda: self.c.handle("message", {"phone": "p1", "type": "photo.thumb", "id": 5, "data": jpg})).start()
+        path = self.p.thumbnail(5, timeout=3)
+        self.assertEqual(Path(path).read_bytes(), b"\xff\xd8thumb")
+        self.assertEqual(self.p.thumbnail(5, timeout=0.1), path)  # cached, no second request
+        self.assertEqual(sum(m["type"] == "photo.thumb.request" for _, m in self.server.sent), 1)
+
+    def test_phone_error_and_timeout(self):
+        from realink.engine.bus import EngineError
+        threading.Timer(0.1, lambda: self.c.handle("message", {"phone": "p1", "type": "photo.full", "id": 5,
+                                                              "error": "too large"})).start()
+        with self.assertRaisesRegex(EngineError, "too large"):
+            self.p.full(5, timeout=3)
+        with self.assertRaises(EngineError):
+            self.p.full(6, timeout=0.1)
+
+
+class FilesAndClipboardTest(unittest.TestCase):
+    def test_send_files_and_clipboard(self):
+        from realink.engine.phone import send_clipboard, send_files
+        server = FakeServer()
+        server.up.add("p1")
+        c = Companion(server)
+        c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d, "a b.txt")
+            f.write_bytes(b"hello")
+            send_files(c, [str(f)])
+            send_clipboard(c, "hi")
+        kinds = [m["type"] for _, m in server.sent]
+        self.assertEqual(kinds, ["file.begin", "file.chunk", "file.end", "clipboard"])
+        self.assertEqual(server.sent[0][1]["name"], "a b.txt")
+        self.assertEqual(server.sent[0][1]["size"], 5)
+
+    def test_incoming_file_and_clipboard_reach_callbacks(self):
+        server = FakeServer()
+        c = Companion(server)
+        c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        with tempfile.TemporaryDirectory() as d:
+            c.downloads = Path(d)
+            got = []
+            c.on_file(got.append)
+            c.on_clipboard(got.append)
+            msg = lambda kind, **f: c.handle("message", {"phone": "p1", "type": kind, **f})
+            msg("file.begin", id="t", name="pic.jpg", size=3)
+            msg("file.chunk", id="t", data=base64.b64encode(b"abc").decode())
+            msg("file.end", id="t")
+            msg("clipboard", text="copied")
+            msg("clipboard", text=5)
+            self.assertEqual([getattr(x, "name", x) for x in got], ["pic.jpg", "copied"])

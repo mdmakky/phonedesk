@@ -1,4 +1,5 @@
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -8,7 +9,7 @@ from .. import settings
 from ..engine.bus import Bus, EngineError
 from ..engine.calls import SERVICE as TELEPHONY, Calls
 from ..engine.devices import Devices
-from ..engine.phone import Companion, CompanionMessages
+from ..engine.phone import Companion, CompanionMessages, CompanionPhotos, send_clipboard, send_files
 from ..link.announce import announce
 from ..link.identity import ensure_identity
 from ..link.pairing import Pairing
@@ -343,6 +344,8 @@ class App(Adw.Application):
         self.companion = Companion(self.link)
         self.companion.on_change(self.queue_refresh)
         self.companion.sms_callbacks.append(self._sms)  # desktop alerts for new SMS
+        self.companion.on_file(lambda path: self.toast(f"Received {path.name} in Downloads"))
+        self.companion.on_clipboard(self._phone_clipboard)
         if self.calls:
             self.calls.bluetooth_book = not self.pairing.phones()
         self.side.companion = self.companion
@@ -366,6 +369,10 @@ class App(Adw.Application):
             return
         self.pair_dialog = pair_page.present(self.window, self.pairing, self.identity, self.link.port,
                                              GLib.get_host_name())
+
+    def _phone_clipboard(self, text):
+        Gdk.Display.get_default().get_clipboard().set(text)
+        self.toast("Copied from your phone")
 
     def _call_number(self, number):
         if self.calls:
@@ -419,7 +426,10 @@ class App(Adw.Application):
                 and time.monotonic() - self.started < STARTUP_GRACE
             self.side.waiting = waiting  # must be set before the panel draws
             self.side.show(self.bus, self.device)
-            self.photos.set_device(self.bus, self.device.id)
+            if own:
+                self.photos.set_device(None, "companion", CompanionPhotos(self.companion))
+            elif not waiting:
+                self.photos.set_device(self.bus, self.device.id)
             if waiting:
                 pass
             elif own:
@@ -451,14 +461,24 @@ class App(Adw.Application):
         self.guard(features.request_players)
 
     def _send(self, files):
-        if not self.device or not self.device.reachable:
+        own = self.companion is not None and self.companion.active() is not None
+        if not own and (not self.device or not self.device.reachable):
             self.toast("Phone not reachable")
             return False
         paths = [f.get_path() for f in files if f.get_path()]
         if not paths:
             self.toast("Only local files can be sent")
             return False
-        self.guard(Features(self.bus, self.device.id).send_files, paths)
+        if self.companion and self.companion.active():
+            def work():
+                try:
+                    send_files(self.companion, paths)
+                    GLib.idle_add(lambda: self.toast(f"Sent {len(paths)} file(s)") and False)
+                except (EngineError, OSError) as e:
+                    GLib.idle_add(lambda: self.toast(f"Could not send: {e}") and False)
+            threading.Thread(target=work, daemon=True).start()
+        else:
+            self.guard(Features(self.bus, self.device.id).send_files, paths)
         self.toast(f"Sending {len(paths)} file(s)")
         return True
 
@@ -481,6 +501,9 @@ class App(Adw.Application):
             if not text or not self.device:
                 self.toast("Clipboard has no text")
                 return
-            self.guard(Features(self.bus, self.device.id).send_clipboard, text)
+            if self.companion and self.companion.active():
+                self.guard(send_clipboard, self.companion, text)
+            else:
+                self.guard(Features(self.bus, self.device.id).send_clipboard, text)
             self.toast("Clipboard text sent")
         clipboard.read_text_async(None, done)

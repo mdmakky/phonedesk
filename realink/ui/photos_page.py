@@ -15,6 +15,7 @@ class PhotosPage(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8,
                          margin_top=24, margin_start=24, margin_end=24)
         self.toast, self.bus, self.device_id, self.roots = toast, None, None, []
+        self.source, self.ids, self.full_file = None, {}, None  # source: the phone app's photos
         self.attempted = False
         self.pool = ThreadPoolExecutor(max_workers=2)
         self.pool.submit(prune)
@@ -85,7 +86,7 @@ class PhotosPage(Gtk.Box):
         return True
 
     def _current(self):
-        return self.store.get_item(self.index)
+        return self.full_file or self.store.get_item(self.index)
 
     def view(self, index):
         count = self.store.get_n_items()
@@ -93,10 +94,36 @@ class PhotosPage(Gtk.Box):
             self._close()
             return
         self.index = max(0, min(index, count - 1))
-        file = self._current()
-        self.photo_name.set_label(file.get_basename())
-        self.big.set_file(file)
+        item = self.store.get_item(self.index)
+        photo = self.ids.get(item.get_path())
         self.views.set_visible_child_name("photo")
+        if photo is None:
+            self.full_file = None
+            self.photo_name.set_label(item.get_basename())
+            self.big.set_file(item)
+            return
+        # the phone app sends the original on demand; show the thumbnail meanwhile
+        self.full_file = None
+        self.photo_name.set_label(photo["name"])
+        self.big.set_file(item)
+        source, wanted = self.source, self.index
+
+        def work():
+            try:
+                path, error = source.full(photo["id"]), None
+            except EngineError as e:
+                path, error = None, str(e)
+            GLib.idle_add(shown, path, error)
+
+        def shown(path, error):
+            if error:
+                self.toast(f"Could not open the photo: {error}")
+            elif self.index == wanted:
+                self.full_file = Gio.File.new_for_path(path)
+                self.big.set_file(self.full_file)
+            return False
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _close(self):
         self.views.set_visible_child_name("grid")
@@ -125,6 +152,9 @@ class PhotosPage(Gtk.Box):
         Gtk.FileDialog(initial_name=source.get_basename()).save(self.get_root(), None, done)
 
     def _delete(self):
+        if self.source:
+            self.toast("Delete this photo on the phone. Android asks there before another app may delete it.")
+            return
         file = self._current()
         ask = Adw.AlertDialog(heading="Delete this photo from the phone?",
                               body=f"{file.get_basename()} will be removed from the phone. This can't be undone.")
@@ -149,16 +179,18 @@ class PhotosPage(Gtk.Box):
         ask.connect("response", answered)
         ask.present(self)
 
-    def set_device(self, bus, device_id):
+    def set_device(self, bus, device_id, source=None):
+        """source: CompanionPhotos from the phone app; None reads phone storage through KDE Connect."""
         if device_id != self.device_id:
             self.bus, self.device_id, self.roots = bus, device_id, []
+            self.source, self.ids = source, {}
             self.store.remove_all()
             self.browse.set_sensitive(False)
             self.attempted = False
             self.status.set_label("")
 
     def reload(self):
-        if self.bus and self.load.get_sensitive():
+        if (self.bus or self.source) and self.load.get_sensitive():
             self._start()
 
     def load_once(self):
@@ -174,11 +206,15 @@ class PhotosPage(Gtk.Box):
         self.attempted = True
         self.load.set_sensitive(False)
         self.status.set_label("Connecting to phone storage…")
+        source = self.source
 
         def work():
             try:
-                roots = mount(bus, device_id)
-                result = roots, recent(roots), None
+                if source:
+                    result = [], source.fetch(), None
+                else:
+                    roots = mount(bus, device_id)
+                    result = roots, recent(roots), None
             except EngineError as e:
                 result = [], [], str(e)
             GLib.idle_add(self._done, device_id, *result)
@@ -191,9 +227,16 @@ class PhotosPage(Gtk.Box):
             return
         self.roots = roots
         self.browse.set_sensitive(bool(roots))
-        self.store.splice(0, self.store.get_n_items(), [Gio.File.new_for_path(str(p)) for p in photos])
+        if self.source:
+            # placeholder paths in the thumbnail cache; _bind asks the phone for each one in view
+            self.ids = {str(self.source.cache / f"thumb-{p['id']}.jpg"): p for p in photos}
+            files = [Gio.File.new_for_path(path) for path in self.ids]
+        else:
+            files = [Gio.File.new_for_path(str(p)) for p in photos]
+        self.store.splice(0, self.store.get_n_items(), files)
         if error:
-            self.status.set_label(f"{error}. Allow file access for KDE Connect on the phone.")
+            where = "REA Link" if self.source else "KDE Connect"
+            self.status.set_label(f"{error}. Allow photo access for {where} on the phone.")
         else:
             now = datetime.now().strftime("%d-%m-%Y at %H:%M")
             self.status.set_label(f"Last updated on {now}" if photos else "No photos found.")
@@ -203,6 +246,20 @@ class PhotosPage(Gtk.Box):
         picture.set_paintable(None)
         picture.set_alternative_text(file.get_basename())
         picture.target = file.get_path()
+        photo = self.ids.get(file.get_path())
+        if photo is not None:
+            picture.set_alternative_text(photo["name"])
+            source = self.source
+
+            def fetch(path):
+                try:
+                    texture = Gdk.Texture.new_from_filename(source.thumbnail(photo["id"]))
+                except (EngineError, GLib.Error):
+                    return  # stays blank; clicking still asks for the original
+                GLib.idle_add(lambda: picture.target == path and picture.set_paintable(texture) and False)
+
+            self.pool.submit(fetch, file.get_path())
+            return
 
         def work(path):
             cached = cache_path(path)
