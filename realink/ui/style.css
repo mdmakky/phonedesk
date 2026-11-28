@@ -117,3 +117,9 @@ window.mirror .mirror-bar button { min-width: 34px; min-height: 34px; border-rad
 window.mirror .mirror-bar button:hover { background: rgba(255, 255, 255, .12); }
 window.mirror .mirror-bar button:active { background: rgba(255, 255, 255, .2); }
 window.mirror .mirror-bar separator { background: rgba(255, 255, 255, .14); min-width: 1px; margin: 0 4px; }
+
+/* Phone media player in the side panel */
+.rl .player-art { border-radius: 8px; min-width: 52px; min-height: 52px; }
+.rl .player-title { font-weight: 600; }
+.rl .player-time { font-size: 12px; font-feature-settings: "tnum"; opacity: .7; min-width: 34px; }
+.rl .player scale { padding: 0; }

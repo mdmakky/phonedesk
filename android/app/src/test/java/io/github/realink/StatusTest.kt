@@ -30,4 +30,18 @@ class StatusTest {
         assertEquals(true, Status.toJson(false, 2, null, "", null, null, false).isNull("media"))
         assertEquals(true, Status.toJson(false, 2, null, "", null, null, false).isNull("signal"))
     }
+
+    @Test fun playerFieldsAndVolume() {
+        val json = Status.toJson(false, 2, null, "", "Song", "Band", true, app = "Music",
+            position = 61_000, duration = 200_000, volume = 7 to 15)
+        val media = json.getJSONObject("media")
+        assertEquals("Music", media.getString("app"))
+        assertEquals(61_000L, media.getLong("position"))
+        assertEquals(200_000L, media.getLong("duration"))
+        assertEquals(7, json.getJSONObject("volume").getInt("level"))
+        assertEquals(15, json.getJSONObject("volume").getInt("max"))
+        // unknown length (players report 0 or -1) is left out
+        val live = Status.toJson(false, 2, null, "", "Radio", null, true, position = 5_000, duration = 0)
+        assertEquals(false, live.getJSONObject("media").has("duration"))
+    }
 }

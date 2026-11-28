@@ -176,6 +176,8 @@ class LinkService : Service() {
                     "dnd.set" -> status.setDnd(message.optBoolean("on"))
                     "ringer.set" -> message.optInt("mode", -1).takeIf { it in 0..2 }?.let(status::setRinger)
                     "media.action" -> status.media(message.optString("action"))
+                    "media.seek" -> status.seek(message.optLong("ms", 0))
+                    "volume.set" -> message.optInt("level", -1).takeIf { it >= 0 }?.let(status::setVolume)
                     "mirror.start" -> MirrorService.ask(this, message.optInt("max", 1280), message.optInt("fps", 30))
                     "mirror.stop" -> MirrorService.stop(this)
                     "input.tap", "input.long", "input.swipe", "input.key", "input.text" ->

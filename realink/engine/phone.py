@@ -15,6 +15,8 @@ from ..link.transfer import CHUNK, Incoming, chunks, new_id
 
 ICON_CACHE = Path.home() / ".cache/realink/notify-icons"
 PHOTO_CACHE = Path.home() / ".cache/realink/phone-photos"
+ART_CACHE = Path.home() / ".cache/realink/media-art"
+JPEG_MAGIC = b"\xff\xd8\xff"
 DOWNLOADS = Path.home() / "Downloads"
 LIMIT = 4000
 PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
@@ -28,6 +30,7 @@ class Companion:
         self.waiters = {}  # (reply type, id) -> [Event, reply]
         self.downloads, self.incoming, self.file_callbacks, self.clip_callbacks = DOWNLOADS, None, [], []
         self.mirror_callbacks, self.note_callbacks, self.shot_callbacks = [], [], []
+        self.art_cache = ART_CACHE
 
     def on_change(self, callback):
         self.callbacks.append(callback)
@@ -68,6 +71,8 @@ class Companion:
                         callback("removed", gone)
             elif kind == "status":
                 phone["status"] = _status(data)
+            elif kind == "media.art":
+                phone["art"] = self._art_file(data.get("data"))
             elif kind == "notifications.access" and isinstance(data.get("granted"), bool):
                 phone["access"] = data["granted"]
             elif kind in ("sms.conversations", "sms.thread", "sms.changed"):
@@ -249,6 +254,43 @@ class Companion:
     def open_app(self, package):
         self.send({"type": "app.open", "package": package})
 
+    def _art_file(self, data):
+        """Album art as a cached JPEG path, or None when the phone has none or sent something else."""
+        try:
+            jpeg = base64.b64decode(data or "", validate=True)
+        except (binascii.Error, ValueError):
+            return None
+        if not jpeg.startswith(JPEG_MAGIC):
+            return None
+        path = self.art_cache / (hashlib.sha256(jpeg).hexdigest() + ".jpg")
+        try:
+            self.art_cache.mkdir(parents=True, exist_ok=True)
+            if not path.is_file():
+                path.write_bytes(jpeg)
+        except OSError:
+            return None
+        return str(path)
+
+    def player(self):
+        """{title, artist, playing, app, position, duration} of the phone's media, or None."""
+        return self._status("player")
+
+    def volume(self):
+        """(level, max) of the phone's media volume, or None."""
+        return self._status("volume")
+
+    def art(self):
+        phone = self.active()
+        return phone.get("art") if phone else None
+
+    def seek(self, ms):
+        self.send({"type": "media.seek", "ms": max(0, int(ms))})
+
+    def set_volume(self, level):
+        if not isinstance(level, int) or level < 0:
+            raise ValueError(level)
+        self.send({"type": "volume.set", "level": level})
+
     def _file(self, kind, data):
         if self.incoming is None or self.incoming.folder != self.downloads:
             self.incoming = Incoming(self.downloads)
@@ -308,6 +350,18 @@ def _status(data):
     media = data.get("media")
     if isinstance(media, dict) and isinstance(media.get("title"), str) and isinstance(media.get("playing"), bool):
         out["media"] = (media["title"][:200], str(media.get("artist") or "")[:200], media["playing"])
+
+        def ms(key):
+            value = media.get(key)
+            return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+        out["player"] = {"title": out["media"][0], "artist": out["media"][1], "playing": media["playing"],
+                         "app": str(media.get("app") or "")[:100], "position": ms("position"), "duration": ms("duration")}
+    volume = data.get("volume")
+    if isinstance(volume, dict):
+        level, top = volume.get("level"), volume.get("max")
+        if all(isinstance(v, int) and not isinstance(v, bool) for v in (level, top)) and 0 <= level <= top and top > 0:
+            out["volume"] = (level, top)
     return out
 
 

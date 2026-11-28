@@ -395,3 +395,49 @@ class ScreenshotTest(unittest.TestCase):
         c.handle("message", {"phone": "p1", "type": "photo.new", "id": "7", "name": "x"})
         c.handle("message", {"phone": "p1", "type": "photo.new", "id": True, "name": "x"})
         self.assertEqual(shots, [{"id": 7, "name": "Screenshot_1.jpg"}])
+
+
+class PlayerTest(unittest.TestCase):
+    def setUp(self):
+        self.server = FakeServer()
+        self.server.up.add("p1")
+        self.dir = tempfile.TemporaryDirectory()
+        self.c = Companion(self.server)
+        self.c.art_cache = Path(self.dir.name)
+        self.c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def send(self, kind, **fields):
+        self.c.handle("message", {"phone": "p1", "type": kind, **fields})
+
+    def test_player_values_art_and_commands(self):
+        self.assertIsNone(self.c.player())
+        self.send("status", media={"title": "Song", "artist": "Band", "playing": True, "app": "Music",
+                                   "position": 61000, "duration": 200000},
+                  volume={"level": 7, "max": 15})
+        self.assertEqual(self.c.player(), {"title": "Song", "artist": "Band", "playing": True, "app": "Music",
+                                           "position": 61000, "duration": 200000})
+        self.assertEqual(self.c.volume(), (7, 15))
+        self.send("status", media={"title": "Song", "playing": False, "position": "x", "duration": -5},
+                  volume={"level": 20, "max": 15})
+        self.assertEqual(self.c.player()["position"], None)
+        self.assertEqual(self.c.player()["duration"], None)
+        self.assertIsNone(self.c.volume())
+
+        import base64
+        jpeg = b"\xff\xd8\xff\xe0" + b"x" * 20
+        self.send("media.art", data=base64.b64encode(jpeg).decode())
+        self.assertEqual(Path(self.c.art()).read_bytes(), jpeg)
+        self.send("media.art", data="")
+        self.assertIsNone(self.c.art())
+        self.send("media.art", data=base64.b64encode(b"not an image").decode())
+        self.assertIsNone(self.c.art())
+
+        self.c.seek(90500.7)
+        self.c.set_volume(4)
+        with self.assertRaises(ValueError):
+            self.c.set_volume(-1)
+        self.assertEqual([m for _, m in self.server.sent][-2:],
+                         [{"type": "media.seek", "ms": 90500}, {"type": "volume.set", "level": 4}])

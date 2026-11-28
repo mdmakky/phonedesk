@@ -1,6 +1,8 @@
 import logging
 import time
 
+from gi.repository import GLib
+
 from .. import settings
 from ..engine.phone import CompanionNotifications
 from .widgets import Gtk, button, clear, label, row
@@ -59,13 +61,7 @@ class SidePanel(Gtk.Box):
         self.send_files, self.mirror_screen = send_files, mirror_screen
         self.phone_state = {"dnd": None, "ringer": None}
 
-        self.track = Gtk.Label(xalign=0, hexpand=True, ellipsize=3)
-        self.media = Gtk.Box(spacing=2)
-        self.media.add_css_class("note-card")
-        self.media.append(self.track)
-        for icon, tip, action in (("media-skip-backward-symbolic", "Previous", "Previous"),
-                                  ("media-skip-forward-symbolic", "Next", "Next")):
-            self.media.append(button(icon, tip, lambda a=action: self.guard(self._media, a)))
+        self.media = self._player()
 
         header = Gtk.Box()
         title = label("section-title", "Notifications")
@@ -122,15 +118,121 @@ class SidePanel(Gtk.Box):
             suffix = "-charging" if battery[1] and level < 100 else ""
             self.battery_icon.set_from_icon_name(f"battery-level-{level}{suffix}-symbolic")
             self.battery.set_label(f"{battery[0]}%")
-        media = self.companion.media()
-        self.media.set_visible(bool(media and media[0]))
-        playing = bool(media and media[2])
+        player = self.companion.player()
+        self.media.set_visible(bool(player and player["title"]))
+        playing = bool(player and player["playing"])
         (self.play.add_css_class if playing else self.play.remove_css_class)("on")
-        if media:
-            self.track.set_label(" · ".join(filter(None, media[:2])))
+        if player:
+            self._show_player(player)
         self.warning.set_visible(self.companion.notification_access() is False)
         self.guard(self._fill)
         self._show_phone_state({"dnd": self.companion.dnd(), "ringer": self.companion.ringer()})
+
+    def _player(self):
+        """The phone's media: art, app, title, artist, a seek bar, controls and volume."""
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        card.add_css_class("note-card")
+        card.add_css_class("player")
+        self.art = Gtk.Picture(content_fit=Gtk.ContentFit.COVER, width_request=52, height_request=52)
+        self.art.set_size_request(52, 52)
+        art_frame = Gtk.Box(valign=Gtk.Align.CENTER)
+        art_frame.add_css_class("player-art")
+        art_frame.set_overflow(Gtk.Overflow.HIDDEN)
+        art_frame.append(self.art)
+        self.player_app, self.track, self.artist = label("dim"), label("player-title"), label("dim")
+        for w in (self.player_app, self.track, self.artist):
+            w.set_ellipsize(3)
+            w.set_wrap(False)
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, hexpand=True, valign=Gtk.Align.CENTER)
+        for w in (self.player_app, self.track, self.artist):
+            words.append(w)
+        top = Gtk.Box(spacing=12)
+        top.append(art_frame)
+        top.append(words)
+
+        self.seek = Gtk.Scale(adjustment=Gtk.Adjustment(upper=1, step_increment=1000), draw_value=False, hexpand=True)
+        self.seek.update_property([Gtk.AccessibleProperty.LABEL], ["Position in the track"])
+        self.seek.connect("change-value", self._seek_to)
+        self.elapsed, self.length = label("player-time"), label("player-time")
+        bar = Gtk.Box(spacing=6)
+        for w in (self.elapsed, self.seek, self.length):
+            bar.append(w)
+
+        controls = Gtk.Box(spacing=4)
+        controls.append(button("media-skip-backward-symbolic", "Previous", lambda: self.guard(self._media, "Previous")))
+        self.play_pause = button("media-playback-start-symbolic", "Play or pause",
+                                 lambda: self.guard(self._media, "PlayPause"))
+        controls.append(self.play_pause)
+        controls.append(button("media-skip-forward-symbolic", "Next", lambda: self.guard(self._media, "Next")))
+        self.volume_icon = Gtk.Image(icon_name="audio-volume-medium-symbolic", margin_start=8)
+        self.volume = Gtk.Scale(adjustment=Gtk.Adjustment(upper=15, step_increment=1), draw_value=False,
+                                hexpand=True, round_digits=0)
+        self.volume.update_property([Gtk.AccessibleProperty.LABEL], ["Phone media volume"])
+        self.volume.connect("change-value", self._volume_to)
+        controls.append(self.volume_icon)
+        controls.append(self.volume)
+
+        for w in (top, bar, controls):
+            card.append(w)
+        self.position = None  # (ms at last status, monotonic time then, playing)
+        self.hold_until = 0.0  # after the user drags a slider, phone values wait a moment
+        GLib.timeout_add_seconds(1, self._tick_player)
+        return card
+
+    @staticmethod
+    def _clock(ms):
+        seconds = int(ms // 1000)
+        return f"{seconds // 60}:{seconds % 60:02d}"
+
+    def _show_player(self, player):
+        self.player_app.set_label(player["app"])
+        self.player_app.set_visible(bool(player["app"]))
+        self.track.set_label(player["title"])
+        self.artist.set_label(player["artist"])
+        self.artist.set_visible(bool(player["artist"]))
+        art = self.companion.art()
+        if art != getattr(self, "art_path", None):
+            self.art_path = art
+            self.art.set_filename(art)
+            self.art.get_parent().set_visible(bool(art))
+        self.play_pause.set_icon_name("media-playback-pause-symbolic" if player["playing"]
+                                      else "media-playback-start-symbolic")
+        known = player["duration"] is not None and player["position"] is not None and player["duration"] > 0
+        self.seek.get_parent().set_visible(known)
+        if known and time.monotonic() > self.hold_until:
+            self.seek.get_adjustment().set_upper(player["duration"])
+            self.position = (player["position"], time.monotonic(), player["playing"])
+            self._place(player["position"], player["duration"])
+        volume = self.companion.volume()
+        self.volume.set_visible(volume is not None)
+        self.volume_icon.set_visible(volume is not None)
+        if volume and time.monotonic() > self.hold_until:
+            self.volume.get_adjustment().set_upper(volume[1])
+            self.volume.set_value(volume[0])
+
+    def _place(self, ms, length):
+        self.seek.set_value(min(ms, length))
+        self.elapsed.set_label(self._clock(min(ms, length)))
+        self.length.set_label(self._clock(length))
+
+    def _tick_player(self):
+        # the phone reports every few seconds; between reports the bar keeps moving on its own
+        if self.position and self.position[2] and self.media.get_visible() and time.monotonic() > self.hold_until:
+            ms, at, _ = self.position
+            self._place(ms + (time.monotonic() - at) * 1000, self.seek.get_adjustment().get_upper())
+        return True
+
+    def _seek_to(self, _scale, _scroll, value):
+        self.hold_until = time.monotonic() + 2
+        self.position = (value, time.monotonic(), self.position[2] if self.position else False)
+        self.elapsed.set_label(self._clock(max(value, 0)))
+        self.guard(self.companion.seek, value)
+        return False
+
+    def _volume_to(self, _scale, _scroll, value):
+        self.hold_until = time.monotonic() + 2
+        self.guard(self.companion.set_volume, int(round(max(value, 0))))
+        return False
 
     RINGER = {2: ("audio-volume-high-symbolic", "Ringer: sound"),
               1: ("phone-vibrate-symbolic", "Ringer: vibrate"),
