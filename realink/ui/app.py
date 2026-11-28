@@ -413,13 +413,13 @@ class App(Adw.Application):
         elif self.device:
             self._watch(self.device.id)
             self.side.addresses = self.devices.addresses(self.device.id)
-            self.side.show(self.bus, self.device)
-            self.photos.set_device(self.bus, self.device.id)
             own = self.companion is not None and self.companion.active() is not None
             # a paired phone app usually connects within seconds; don't flash KDE data meanwhile
             waiting = not own and self.companion is not None and bool(self.pairing.phones()) \
                 and time.monotonic() - self.started < STARTUP_GRACE
-            self.side.waiting = waiting
+            self.side.waiting = waiting  # must be set before the panel draws
+            self.side.show(self.bus, self.device)
+            self.photos.set_device(self.bus, self.device.id)
             if waiting:
                 pass
             elif own:
