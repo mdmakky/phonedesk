@@ -13,6 +13,26 @@ import java.io.ByteArrayOutputStream
 object Apps {
     private const val ICON = 96
 
+    /** Launchable apps by when they were last used, newest first. Pure, so it runs in JVM tests. */
+    fun recentPackages(lastUsed: Map<String, Long>, launchable: Set<String>, limit: Int = 8): List<String> =
+        lastUsed.filter { (p, t) -> t > 0 && p in launchable }.entries.sortedByDescending { it.value }
+            .take(limit).map { it.key }
+
+    fun usageAllowed(context: Context): Boolean {
+        val ops = context.getSystemService(android.app.AppOpsManager::class.java)
+        return ops.unsafeCheckOpNoThrow(android.app.AppOpsManager.OPSTR_GET_USAGE_STATS,
+            android.os.Process.myUid(), context.packageName) == android.app.AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun recent(context: Context, launchable: Set<String>): JSONArray {
+        if (!usageAllowed(context)) return JSONArray()
+        val now = System.currentTimeMillis()
+        val stats = context.getSystemService(android.app.usage.UsageStatsManager::class.java)
+            .queryUsageStats(android.app.usage.UsageStatsManager.INTERVAL_DAILY, now - 3 * 86_400_000L, now)
+        val lastUsed = stats.groupBy { it.packageName }.mapValues { (_, s) -> s.maxOf { it.lastTimeUsed } }
+        return JSONArray(recentPackages(lastUsed, launchable))
+    }
+
     fun list(context: Context): JSONObject {
         val pm = context.packageManager
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -26,7 +46,8 @@ object Apps {
                 val icon = try { png(info.loadIcon(pm)) } catch (e: Exception) { null }
                 items.put(JSONObject().put("package", info.activityInfo.packageName).put("name", name).put("icon", icon))
             }
-        return msg("apps", "items" to items)
+        val launchable = (0 until items.length()).map { items.getJSONObject(it).getString("package") }.toSet()
+        return msg("apps", "items" to items, "recent" to recent(context, launchable))
     }
 
     private fun png(drawable: android.graphics.drawable.Drawable): String {
