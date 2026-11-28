@@ -5,6 +5,7 @@ import ssl
 import threading
 
 from .frames import FrameReader, ProtocolError, encode
+from .video import VideoReader
 
 IDLE_TIMEOUT = 90
 log = logging.getLogger("realink.link")
@@ -19,8 +20,11 @@ def _hang_up(conn):
 
 
 class LinkServer:
-    def __init__(self, identity, pairing, on_event, port=47820, host="0.0.0.0"):
+    def __init__(self, identity, pairing, on_event, port=47820, host="0.0.0.0", on_video=None):
+        """on_video(phone_id, x) runs on the video thread: x is {width, height} first,
+        then lists of (pts_us, flags, h264) packets, then None when the video link ends."""
         self.identity, self.pairing, self.on_event = identity, pairing, on_event
+        self.on_video = on_video or (lambda _phone, _x: None)
         self.host, self.port = host, port
         self.links, self.lock, self.listener = {}, threading.Lock(), None
         self.send_lock = threading.Lock()  # file chunks and messages from several threads must not interleave
@@ -84,6 +88,9 @@ class LinkServer:
                         phone = self._first(conn, message)
                         if phone is None:
                             return
+                        if phone.get("video"):
+                            self._video(conn, phone, bytes(reader.buffer))
+                            return
                     elif message["type"] == "ping":
                         conn.sendall(encode({"type": "pong"}))
                     elif message["type"] != "pong":
@@ -93,7 +100,7 @@ class LinkServer:
         except (OSError, ssl.SSLError, ProtocolError):
             pass
         finally:
-            if phone is not None:
+            if phone is not None and not phone.get("video"):
                 with self.lock:
                     current = self.links.get(phone["id"]) is conn
                     if current:
@@ -128,4 +135,32 @@ class LinkServer:
             log.info("%s online", phone["name"])
             self.on_event("online", phone)
             return {**phone, "online": True}
+        if kind == "video.hello":
+            phone = self.pairing.verify(message.get("token"))
+            size = message.get("width"), message.get("height")
+            if phone is None or phone["id"] != message.get("id") or not all(isinstance(n, int) for n in size):
+                conn.sendall(encode({"type": "video.denied", "reason": "unknown phone"}))
+                return None
+            conn.sendall(encode({"type": "video.ok"}))
+            self.on_video(phone["id"], {"width": size[0], "height": size[1]})
+            return {**phone, "video": True}
         return None
+
+    def _video(self, conn, phone, leftover):
+        """After video.ok the connection carries only binary packets, until it closes.
+        The phone repeats the last frame on a still screen, so the idle timeout still holds."""
+        reader = VideoReader()
+        try:
+            data = leftover
+            while True:
+                if data:
+                    packets = reader.feed(data)
+                    if packets:
+                        self.on_video(phone["id"], packets)
+                data = conn.recv(262144)
+                if not data:
+                    break
+        except (OSError, ssl.SSLError, ProtocolError):
+            pass
+        finally:
+            self.on_video(phone["id"], None)

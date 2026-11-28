@@ -312,3 +312,54 @@ class StatusTest(unittest.TestCase):
         self.assertEqual([m for _, m in self.server.sent], [
             {"type": "dnd.set", "on": True}, {"type": "ringer.set", "mode": 0},
             {"type": "media.action", "action": "Next"}])
+
+
+class MirrorTest(unittest.TestCase):
+    def setUp(self):
+        self.server = FakeServer()
+        self.server.up.add("p1")
+        self.c = Companion(self.server)
+        self.c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+
+    def sent(self):
+        return [m for _, m in self.server.sent]
+
+    def test_start_stop_and_input(self):
+        self.c.mirror_start()
+        self.c.tap(0.5, 1.2)
+        self.c.long_press(0.1, 0.2)
+        self.c.swipe(0.5, 0.8, 0.5, 0.2, 250)
+        self.c.key("back")
+        self.c.type_text("hi")
+        self.c.mirror_stop()
+        self.assertEqual(self.sent(), [
+            {"type": "mirror.start", "max": 1280, "fps": 30},
+            {"type": "input.tap", "x": 0.5, "y": 1.0},
+            {"type": "input.long", "x": 0.1, "y": 0.2},
+            {"type": "input.swipe", "x1": 0.5, "y1": 0.8, "x2": 0.5, "y2": 0.2, "ms": 250},
+            {"type": "input.key", "key": "back"},
+            {"type": "input.text", "text": "hi"},
+            {"type": "mirror.stop"}])
+        with self.assertRaises(ValueError):
+            self.c.key("power")
+
+    def test_phone_reports_mirroring_ended(self):
+        reasons = []
+        self.c.on_mirror_stopped(reasons.append)
+        self.c.handle("message", {"phone": "p1", "type": "mirror.stopped", "reason": "declined"})
+        self.c.handle("message", {"phone": "p1", "type": "mirror.stopped"})
+        self.assertEqual(reasons, ["declined", ""])
+
+    def test_apps_list_skips_bad_items_and_opens(self):
+        import base64
+        import threading
+        png = b"\x89PNG\r\n\x1a\n" + b"x" * 8
+        reply = {"phone": "p1", "type": "apps", "items": [
+            {"package": "org.a", "name": "A", "icon": base64.b64encode(png).decode()},
+            {"package": "org.b", "name": "B", "icon": "not base64!"},
+            {"name": "no package"}]}
+        threading.Timer(0.05, self.c.handle, ("message", reply)).start()
+        apps = self.c.apps(timeout=2)
+        self.assertEqual(apps, [("org.a", "A", png), ("org.b", "B", None)])
+        self.c.open_app("org.a")
+        self.assertEqual(self.sent()[-1], {"type": "app.open", "package": "org.a"})
