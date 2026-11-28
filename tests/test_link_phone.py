@@ -441,3 +441,20 @@ class PlayerTest(unittest.TestCase):
             self.c.set_volume(-1)
         self.assertEqual([m for _, m in self.server.sent][-2:],
                          [{"type": "media.seek", "ms": 90500}, {"type": "volume.set", "level": 4}])
+
+
+class LinkAndWallpaperTest(unittest.TestCase):
+    def test_web_links_only_and_wallpaper_colours(self):
+        server = FakeServer()
+        server.up.add("p1")
+        c = Companion(server)
+        links = []
+        c.on_url(links.append)
+        c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        for url in ("https://example.org/a?b=1", "file:///etc/passwd", "javascript:alert(1)", 5,
+                    "https://" + "x" * 3000):
+            c.handle("message", {"phone": "p1", "type": "url.open", "url": url})
+        self.assertEqual(links, ["https://example.org/a?b=1"])
+        self.assertEqual(c.wallpaper(), [])
+        c.handle("message", {"phone": "p1", "type": "wallpaper", "colors": ["#1a2b3c", "red", "#ABCDEF", "#000000", "#111111"]})
+        self.assertEqual(c.wallpaper(), ["#1a2b3c", "#ABCDEF", "#000000"])

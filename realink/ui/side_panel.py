@@ -92,6 +92,7 @@ class SidePanel(Gtk.Box):
 
     def show(self, phone, online):
         self.notes = CompanionNotifications(self.companion)
+        self._wallpaper(self.companion.wallpaper())
         self.name.set_label(phone["name"])
         self.actions.set_sensitive(online)
         self.media.set_sensitive(online)
@@ -127,6 +128,21 @@ class SidePanel(Gtk.Box):
         self.warning.set_visible(self.companion.notification_access() is False)
         self.guard(self._fill)
         self._show_phone_state({"dnd": self.companion.dnd(), "ringer": self.companion.ringer()})
+
+    def _wallpaper(self, colours):
+        """Paint the phone picture in the phone's own wallpaper colours (Android shares those freely)."""
+        if colours == getattr(self, "colours", None):
+            return
+        self.colours = colours
+        display = self.get_display()
+        if getattr(self, "wall_css", None):
+            Gtk.StyleContext.remove_provider_for_display(display, self.wall_css)
+            self.wall_css = None
+        if colours:
+            stops = ", ".join(colours if len(colours) > 1 else colours * 2)
+            self.wall_css = Gtk.CssProvider()
+            self.wall_css.load_from_string(f".rl .phone-art {{ background: linear-gradient(160deg, {stops}); }}")
+            Gtk.StyleContext.add_provider_for_display(display, self.wall_css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION + 2)
 
     def _player(self):
         """The phone's media: art, app, title, artist, a seek bar, controls and volume."""

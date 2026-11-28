@@ -2,6 +2,7 @@
 import base64
 import binascii
 import hashlib
+import re
 from pathlib import Path
 
 from .bus import EngineError
@@ -31,6 +32,7 @@ class Companion:
         self.downloads, self.incoming, self.file_callbacks, self.clip_callbacks = DOWNLOADS, None, [], []
         self.mirror_callbacks, self.note_callbacks, self.shot_callbacks = [], [], []
         self.art_cache = ART_CACHE
+        self.url_callbacks = []
 
     def on_change(self, callback):
         self.callbacks.append(callback)
@@ -110,6 +112,17 @@ class Companion:
                     waiter[1] = data
                     waiter[0].set()
                 return
+            elif kind == "url.open":
+                url = data.get("url")
+                # only web pages: a link must never open a local file or run script
+                if isinstance(url, str) and len(url) <= 2048 and re.fullmatch(r"https?://\S+", url):
+                    for callback in self.url_callbacks:
+                        callback(url)
+                return
+            elif kind == "wallpaper":
+                colours = data.get("colors")
+                phone["wallpaper"] = [c for c in colours if isinstance(c, str) and re.fullmatch(r"#[0-9a-fA-F]{6}", c)][:3] \
+                    if isinstance(colours, list) else []
             elif kind == "photo.new":
                 photo_id = data.get("id")
                 if isinstance(photo_id, int) and not isinstance(photo_id, bool):
@@ -201,6 +214,15 @@ class Companion:
 
     def mirror_stop(self):
         self.send({"type": "mirror.stop"})
+
+    def on_url(self, callback):
+        """callback(url): the user shared a web link on the phone to open here."""
+        self.url_callbacks.append(callback)
+
+    def wallpaper(self):
+        """Up to three "#rrggbb" colours of the phone's wallpaper, main colour first."""
+        phone = self.active()
+        return phone.get("wallpaper", []) if phone else []
 
     def on_screenshot(self, callback):
         """callback({id, name}): the phone just saved a screenshot."""
