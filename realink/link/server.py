@@ -1,4 +1,5 @@
 """TLS server the phone connects to. One thread per connection; events go to on_event."""
+import logging
 import socket
 import ssl
 import threading
@@ -6,6 +7,7 @@ import threading
 from .frames import FrameReader, ProtocolError, encode
 
 IDLE_TIMEOUT = 90
+log = logging.getLogger("realink.link")
 
 
 def _hang_up(conn):
@@ -82,6 +84,8 @@ class LinkServer:
                     elif message["type"] == "ping":
                         conn.sendall(encode({"type": "pong"}))
                     elif message["type"] != "pong":
+                        # types only: notification text and tokens never reach the log
+                        log.info("%s from %s (%d bytes)", message["type"], phone["name"], len(data))
                         self.on_event("message", {**message, "phone": phone["id"]})
         except (OSError, ssl.SSLError, ProtocolError):
             pass
@@ -118,6 +122,7 @@ class LinkServer:
                 self.links[phone["id"]] = conn
             if old is not None:
                 _hang_up(old)  # a reconnect replaces the stale link
+            log.info("%s online", phone["name"])
             self.on_event("online", phone)
             return {**phone, "online": True}
         return None

@@ -1,3 +1,4 @@
+import logging
 import threading
 
 from gi.repository import GLib
@@ -247,7 +248,10 @@ class SidePanel(Gtk.Box):
 
     def _fill(self):
         muted = settings.load()["muted"]
-        notes = [n for n in self.notes.list() if n.app not in muted]
+        listed = self.notes.list()
+        notes = [n for n in listed if n.app not in muted]
+        logging.getLogger("realink.ui").info("notifications: %d from %s, %d after mutes",
+                                             len(listed), type(self.notes).__name__, len(notes))
         notes.sort(key=lambda n: n.id not in self.pinned)
         if notes == self.shown:
             return  # rebuilding would drop focus from a reply being typed
