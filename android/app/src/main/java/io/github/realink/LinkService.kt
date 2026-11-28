@@ -32,7 +32,9 @@ class LinkService : Service() {
     }
 
     @Volatile private var running = false
-    @Volatile private var link: Link? = null
+    private var link: Link?
+        get() = Bridge.link
+        set(value) { Bridge.link = value }
     @Volatile private var battery: Pair<Int, Boolean>? = null
     private val pinger = Executors.newSingleThreadScheduledExecutor()
     private lateinit var store: Store
@@ -132,11 +134,15 @@ class LinkService : Service() {
             LinkState.status.value = LinkStatus.Connected(store.pcName)
             update("Connected to ${store.pcName}")
             sendBattery()
+            opened.send(msg("notifications.access", "granted" to NotificationBridge.granted(this)))
+            NotificationBridge.instance?.sendAll()
             while (running) {
                 val message = opened.receive()
                 when (message.optString("type")) {
                     "ring" -> Ringer.start(this)
                     "ping" -> opened.send(msg("pong"))
+                    "notification.dismiss" -> NotificationBridge.instance?.dismiss(message.optString("id"))
+                    "notification.reply" -> NotificationBridge.instance?.reply(message.optString("id"), message.optString("text"))
                 }
             }
             return true

@@ -175,6 +175,11 @@ class MainActivity : ComponentActivity() {
             Permission("Notifications", "So the PC can ring this phone and show status", notify) {
                 if (Build.VERSION.SDK_INT >= 33) notifications.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
+            Permission("Phone notifications on the PC",
+                "If the switch is grey: Settings › Apps › REA Link › ⋮ › Allow restricted settings",
+                NotificationBridge.granted(context)) {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            }
             Permission("Run in the background", "Stay connected when the screen is off", battery) {
                 @Suppress("BatteryLife")
                 startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
