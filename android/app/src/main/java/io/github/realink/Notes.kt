@@ -6,9 +6,10 @@ import org.json.JSONObject
 object Notes {
     const val LIMIT = 4000
 
+    /** media: a player's notification; the PC shows players in its own media card instead. */
     fun forward(ongoing: Boolean, groupSummary: Boolean, packageName: String, own: String,
-                title: String?, text: String?): Boolean =
-        !ongoing && !groupSummary && packageName != own && !(title.isNullOrBlank() && text.isNullOrBlank())
+                title: String?, text: String?, media: Boolean = false): Boolean =
+        !ongoing && !groupSummary && !media && packageName != own && !(title.isNullOrBlank() && text.isNullOrBlank())
 
     fun toJson(id: String, app: String, title: String, text: String, icon: String,
                dismissable: Boolean, replyable: Boolean): JSONObject =

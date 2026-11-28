@@ -25,4 +25,9 @@ class NotesTest {
         assertTrue(json.getBoolean("dismissable"))
         assertFalse(json.getBoolean("replyable"))
     }
+
+    @org.junit.Test fun playersStayInTheMediaCard() {
+        org.junit.Assert.assertFalse(Notes.forward(false, false, "com.music", "me", "Song", "Band", media = true))
+        org.junit.Assert.assertTrue(Notes.forward(false, false, "com.chat", "me", "Ayesha", "hi"))
+    }
 }
