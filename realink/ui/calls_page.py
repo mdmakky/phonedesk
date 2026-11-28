@@ -22,6 +22,7 @@ class CallsPage(Gtk.Box):
         self.contacts, self.loading, self.stale = [], False, False
         self.on_contacts, self.fetched = on_contacts, False
         self.on_ring = on_ring
+        self.fetch_phonebook = None  # the phone app's (contacts, history); None uses Bluetooth
         self.connect("map", lambda _w: self.load())  # fresh history each time the tab opens
 
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, hexpand=True,
@@ -158,12 +159,15 @@ class CallsPage(Gtk.Box):
             self.matches.append(self._row("No match", "", ""))
 
     def load(self):
-        try:
-            address = self.calls.address()
-        except EngineError:
-            address = None
-        if not address:
-            return
+        fetch = self.fetch_phonebook
+        if fetch is None:
+            try:
+                address = self.calls.address()
+            except EngineError:
+                address = None
+            if not address:
+                return
+            fetch = lambda: phonebook.fetch(Bus(phonebook.SERVICE), address)  # noqa: E731
         if self.loading:
             self.stale = True  # fetch again when the running one finishes
             return
@@ -172,7 +176,7 @@ class CallsPage(Gtk.Box):
 
         def work():
             try:
-                result = *phonebook.fetch(Bus(phonebook.SERVICE), address), None
+                result = *fetch(), None
             except EngineError as e:
                 result = [], [], str(e)
             GLib.idle_add(self._loaded, *result)

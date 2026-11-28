@@ -8,7 +8,7 @@ from .. import settings
 from ..engine.bus import Bus, EngineError
 from ..engine.calls import SERVICE as TELEPHONY, Calls
 from ..engine.devices import Devices
-from ..engine.phone import Companion
+from ..engine.phone import Companion, CompanionMessages
 from ..link.announce import announce
 from ..link.identity import ensure_identity
 from ..link.pairing import Pairing
@@ -332,6 +332,7 @@ class App(Adw.Application):
             return
         self.companion = Companion(self.link)
         self.companion.on_change(self.queue_refresh)
+        self.companion.sms_callbacks.append(self._sms)  # desktop alerts for new SMS
         self.side.companion = self.companion
         try:
             self.withdraw = announce(Bus("org.freedesktop.Avahi", system=True),
@@ -402,7 +403,16 @@ class App(Adw.Application):
             self.side.addresses = self.devices.addresses(self.device.id)
             self.side.show(self.bus, self.device)
             self.photos.set_device(self.bus, self.device.id)
-            self.messages.set_device(self.bus, self.device.id)
+            own = self.companion is not None and self.companion.active() is not None
+            if own:
+                self.messages.set_device(None, "companion", CompanionMessages(self.companion))
+            else:
+                self.messages.set_device(self.bus, self.device.id)
+            if self.calls:
+                wanted = self.companion.phonebook if own else None
+                if self.calls.fetch_phonebook != wanted:
+                    self.calls.fetch_phonebook = wanted
+                    self.calls.load()
             self.apps.set_addresses(self.devices.addresses(self.device.id))
             self.apps.set_sensitive(state == "ready")
             self.messages.set_sensitive(state == "ready")

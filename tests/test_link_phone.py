@@ -123,3 +123,87 @@ class NotificationsTest(unittest.TestCase):
         self.assertEqual([x.id for x in self.n.list()], ["b"])
         self.n.clear()
         self.assertEqual(self.n.list(), [])
+
+
+import threading
+
+from realink.engine.messages import Message
+from realink.engine.phone import CompanionMessages
+
+
+def sms(thread, uid, date, body="hi", incoming=True, read=True, numbers=("+8801700000001",)):
+    return {"thread": thread, "uid": uid, "body": body, "numbers": list(numbers), "date": date,
+            "incoming": incoming, "read": read}
+
+
+class SmsTest(unittest.TestCase):
+    def setUp(self):
+        self.server = FakeServer()
+        self.server.up.add("p1")
+        self.c = Companion(self.server)
+        self.c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        self.m = CompanionMessages(self.c)
+        self.seen = []
+        self.m.on_message(self.seen.append)
+
+    def send(self, kind, **fields):
+        self.c.handle("message", {"phone": "p1", "type": kind, **fields})
+
+    def test_requests_go_to_the_phone(self):
+        self.m.request_all()
+        self.m.request_thread(7, 50)
+        self.m.request_thread(7, 9999)
+        self.assertEqual([m for _, m in self.server.sent], [
+            {"type": "sms.conversations.request"},
+            {"type": "sms.thread.request", "thread": 7, "count": 50},
+            {"type": "sms.thread.request", "thread": 7, "count": 200}])
+
+    def test_conversations_thread_and_live_messages_reach_the_page(self):
+        self.send("sms.conversations", items=[sms(1, 10, 100), sms(2, 20, 300), {"thread": "x"}])
+        self.assertEqual([m.thread for m in self.m.conversations()], [2, 1])
+        self.send("sms.thread", thread=1, items=[sms(1, 9, 50, incoming=False), sms(1, 10, 100)])
+        self.send("sms.changed", items=[sms(1, 11, 400, body="new", read=False)])
+        self.assertEqual([(m.uid, m.incoming) for m in self.seen], [(10, True), (20, True), (9, False),
+                                                                    (10, True), (11, True)])
+        self.assertIsInstance(self.seen[0], Message)
+        self.assertEqual(self.m.conversations()[0].body, "new")
+
+    def test_send_and_reply_validate(self):
+        from realink.engine.bus import EngineError
+        self.send("sms.conversations", items=[sms(1, 10, 100, numbers=("111", "222"))])
+        self.assertTrue(self.m.reply(1, "hello"))
+        self.assertTrue(self.m.send("+880 17-00", "yo"))
+        self.assertFalse(self.m.reply(1, "  "))
+        with self.assertRaises(EngineError):
+            self.m.send("bob", "hi")
+        with self.assertRaises(EngineError):
+            self.m.reply(1, "pic", ["/tmp/a.png"])  # pictures are not in this stage
+        self.assertEqual([m for _, m in self.server.sent], [
+            {"type": "sms.send", "numbers": ["111", "222"], "text": "hello"},
+            {"type": "sms.send", "numbers": ["+8801700"], "text": "yo"}])
+
+
+class PhonebookTest(unittest.TestCase):
+    def test_waits_for_the_phone_answer(self):
+        server = FakeServer()
+        server.up.add("p1")
+        c = Companion(server)
+        c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        answer = {"phone": "p1", "type": "phonebook",
+                  "contacts": [{"name": "Ma", "numbers": ["017"]}, {"name": 5}],
+                  "calls": [{"name": "", "number": "017", "kind": "Missed", "date": 1795800000000},
+                            {"number": 3}]}
+        threading.Timer(0.1, lambda: c.handle("message", answer)).start()
+        contacts, history = c.phonebook(timeout=3)
+        self.assertEqual([(e.name, e.numbers) for e in contacts], [("Ma", ("017",))])
+        self.assertEqual([(e.numbers, e.kind) for e in history], [(("017",), "Missed")])
+        self.assertEqual(server.sent[-1], ("p1", {"type": "phonebook.request"}))
+
+    def test_times_out(self):
+        from realink.engine.bus import EngineError
+        server = FakeServer()
+        server.up.add("p1")
+        c = Companion(server)
+        c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        with self.assertRaises(EngineError):
+            c.phonebook(timeout=0.2)

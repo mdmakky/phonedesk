@@ -37,6 +37,7 @@ class LinkService : Service() {
     @Volatile private var battery: Pair<Int, Boolean>? = null
     private val pinger = Executors.newSingleThreadScheduledExecutor()
     private lateinit var store: Store
+    private lateinit var data: PhoneData
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -56,6 +57,7 @@ class LinkService : Service() {
     override fun onCreate() {
         super.onCreate()
         store = Store(this)
+        data = PhoneData(this)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Connection to your PC", NotificationManager.IMPORTANCE_LOW))
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -78,6 +80,7 @@ class LinkService : Service() {
             running = true
             Thread(::loop, "realink-link").start()
         }
+        data.watch()  // permissions may have just been granted
         return START_STICKY
     }
 
@@ -87,6 +90,7 @@ class LinkService : Service() {
         pinger.shutdownNow()
         unregisterReceiver(batteryReceiver)
         Ringer.stop(this)
+        data.stop()
         super.onDestroy()
     }
 
@@ -135,6 +139,8 @@ class LinkService : Service() {
             sendBattery()
             opened.send(msg("notifications.access", "granted" to NotificationBridge.granted(this)))
             NotificationBridge.instance?.sendAll()
+            data.watch()
+            data.conversations().let(opened::send)  // fills the newest-seen mark for live updates
             while (running) {
                 val message = opened.receive()
                 when (message.optString("type")) {
@@ -142,6 +148,14 @@ class LinkService : Service() {
                     "ping" -> opened.send(msg("pong"))
                     "notification.dismiss" -> NotificationBridge.instance?.dismiss(message.optString("id"))
                     "notification.reply" -> NotificationBridge.instance?.reply(message.optString("id"), message.optString("text"))
+                    "sms.conversations.request" -> opened.send(data.conversations())
+                    "sms.thread.request" -> opened.send(data.thread(message.optLong("thread"), message.optInt("count", 50)))
+                    "sms.send" -> {
+                        val numbers = message.optJSONArray("numbers")
+                        val list = (0 until (numbers?.length() ?: 0)).map { numbers!!.optString(it) }.filter { it.isNotBlank() }
+                        opened.send(data.send(list, message.optString("text")))
+                    }
+                    "phonebook.request" -> opened.send(data.phonebook())
                 }
             }
             return true

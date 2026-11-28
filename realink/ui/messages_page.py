@@ -78,10 +78,11 @@ class MessagesPage(Gtk.Box):
         self.connect("map", lambda _w: self.load())
         self.open(None)
 
-    def set_device(self, bus, device_id):
+    def set_device(self, bus, device_id, engine=None):
+        """engine: the phone app's messages; None uses KDE Connect for device_id."""
         if device_id == self.device_id:
             return
-        self.device_id, self.messages = device_id, Messages(bus, device_id)
+        self.device_id, self.messages = device_id, engine or Messages(bus, device_id)
         self.latest, self.threads = {}, {}
         if device_id not in self.watched:
             self.watched.add(device_id)

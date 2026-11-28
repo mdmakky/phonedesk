@@ -39,6 +39,13 @@ def parse(raw):
                    attachments)
 
 
+def clean_number(number):
+    number = re.sub(r"[\s\-()]", "", number)
+    if not re.fullmatch(r"\+?[0-9*#]+", number):
+        raise EngineError("Enter a phone number")
+    return number
+
+
 def is_new_sms(message, since, seen):
     """True once for each unread incoming message that arrived after `since` (ms)."""
     if not message.incoming or message.read or message.date <= since or message.uid in seen:
@@ -89,9 +96,7 @@ class Messages:
     def send(self, number, text, files=()):
         if not text.strip() and not files:
             return False
-        number = re.sub(r"[\s\-()]", "", number)
-        if not re.fullmatch(r"\+?[0-9*#]+", number):
-            raise EngineError("Enter a phone number")
+        number = clean_number(number)
         self._call("sendWithoutConversation", "(avsav)",
                    ([GLib.Variant("(s)", (number,))], text, _urls(files)))
         return True
