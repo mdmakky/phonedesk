@@ -183,12 +183,16 @@ class MainActivity : ComponentActivity() {
                 NotificationBridge.granted(context)) {
                 startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
             }
-            Permission("Messages, contacts and calls", "Read and send SMS, show your contacts and call history",
+            Permission("Messages, contacts and calls", "SMS, contacts, call history and mobile signal",
                 PhoneData.granted(context)) {
                 phoneData.launch(PhoneData.PERMISSIONS)
             }
             Permission("Photos", "Show your recent photos on the PC", PhoneFiles.photosAllowed(context)) {
                 phoneData.launch(arrayOf(PhoneFiles.PHOTO_PERMISSION))
+            }
+            Permission("Silent mode from the PC", "Needed to switch the phone to silent",
+                PhoneStatus.dndAllowed(context)) {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
             }
             Permission("Run in the background", "Stay connected when the screen is off", battery) {
                 @Suppress("BatteryLife")
