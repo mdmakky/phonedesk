@@ -229,7 +229,8 @@ class Companion:
             self.send({"type": "input.text", "text": str(text)[:1000]})
 
     def apps(self, timeout=20):
-        """[(package, name, png bytes or None)] launchable on the phone. Blocks: call it off the UI thread."""
+        """([(package, name, png bytes or None)] launchable on the phone, [recently used packages, newest first]).
+        Blocks: call it off the UI thread."""
         reply = self.ask({"type": "apps.request"}, "apps", None, timeout)
         out = []
         for item in reply.get("items") or []:
@@ -241,7 +242,9 @@ class Companion:
                 icon = b""
             out.append((item["package"], str(item.get("name") or item["package"]),
                         icon if icon.startswith(PNG_MAGIC) else None))
-        return out
+        listed = {package for package, _name, _icon in out}
+        recent = [p for p in reply.get("recent") or [] if isinstance(p, str) and p in listed]
+        return out, recent
 
     def open_app(self, package):
         self.send({"type": "app.open", "package": package})

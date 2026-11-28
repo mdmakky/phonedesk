@@ -17,6 +17,8 @@ object Steps {
         Step("control", "Control this phone from your PC", "Control",
             "Clicks and typing on the PC's view of this screen reach the phone.",
             "Turn on PhoneDesk under Installed apps. If it is grey: Settings › Apps › PhoneDesk › ⋮ › Allow restricted settings."),
+        Step("usage", "Recent apps on your PC", "Recent apps",
+            "The Apps tab on the PC lists the apps you used last."),
         Step("battery", "Stay connected in the background", "Background",
             "Android stops apps it thinks are idle; this keeps the link alive."),
     )

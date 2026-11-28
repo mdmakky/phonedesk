@@ -357,10 +357,11 @@ class MirrorTest(unittest.TestCase):
         reply = {"phone": "p1", "type": "apps", "items": [
             {"package": "org.a", "name": "A", "icon": base64.b64encode(png).decode()},
             {"package": "org.b", "name": "B", "icon": "not base64!"},
-            {"name": "no package"}]}
+            {"name": "no package"}], "recent": ["org.b", 5, "gone.app", "org.a"]}
         threading.Timer(0.05, self.c.handle, ("message", reply)).start()
-        apps = self.c.apps(timeout=2)
+        apps, recent = self.c.apps(timeout=2)
         self.assertEqual(apps, [("org.a", "A", png), ("org.b", "B", None)])
+        self.assertEqual(recent, ["org.b", "org.a"])  # only listed apps, in the phone's order
         self.c.open_app("org.a")
         self.assertEqual(self.sent()[-1], {"type": "app.open", "package": "org.a"})
 

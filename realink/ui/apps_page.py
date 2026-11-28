@@ -21,7 +21,7 @@ class AppsPage(Gtk.Box):
     def __init__(self, toast):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=10,
                          margin_top=24, margin_start=24, margin_end=18, margin_bottom=16)
-        self.toast, self.all_apps, self.icons, self.busy = toast, [], {}, False
+        self.toast, self.all_apps, self.recent, self.icons, self.busy = toast, [], [], {}, False
         self.companion, self.show_screen = None, lambda: None  # set by the app
 
         title = label("page-title", "Apps")
@@ -40,9 +40,11 @@ class AppsPage(Gtk.Box):
         self.search = Gtk.SearchEntry(placeholder_text="Search apps", visible=False)
         self.search.connect("search-changed", lambda _e: self._fill())
         sections = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-        self.favourite_grid, self.grid = self._grid(), self._grid()
-        self.favourite_title, self.all_title = label("heading", "Favourites"), label("heading", "All apps")
-        for w in (self.favourite_title, self.favourite_grid, self.all_title, self.grid):
+        self.recent_grid, self.favourite_grid, self.grid = self._grid(), self._grid(), self._grid()
+        self.recent_title, self.favourite_title, self.all_title = (
+            label("heading", t) for t in ("Recent apps", "Favourites", "All apps"))
+        for w in (self.recent_title, self.recent_grid, self.favourite_title, self.favourite_grid,
+                  self.all_title, self.grid):
             sections.append(w)
         scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, child=sections)
         for w in (header, self.status, self.search, scroll):
@@ -65,7 +67,8 @@ class AppsPage(Gtk.Box):
         def work():
             apps, icons = [], {}
             PHONE_ICONS.mkdir(parents=True, exist_ok=True)
-            for package, name, png in companion.apps():
+            listed, recent = companion.apps()
+            for package, name, png in listed:
                 if not re.fullmatch(r"[\w.]+", package):
                     continue
                 apps.append(App(name, package))
@@ -73,7 +76,7 @@ class AppsPage(Gtk.Box):
                     path = PHONE_ICONS / f"{package}.png"
                     path.write_bytes(png)
                     icons[package] = path
-            return apps, icons
+            return apps, icons, recent
 
         def run():
             try:
@@ -86,7 +89,7 @@ class AppsPage(Gtk.Box):
             self.busy = False
             self.status.set_label(error or "")
             if result:
-                self.all_apps, self.icons = result
+                self.all_apps, self.icons, self.recent = result
             self.search.set_visible(bool(self.all_apps))
             self._fill()
             return False
@@ -97,7 +100,9 @@ class AppsPage(Gtk.Box):
         query = self.search.get_text().strip().lower()
         by_package = {a.package: a for a in self.all_apps}
         favourites = [by_package[p] for p in settings.load()["favourites"] if p in by_package]
-        for heading, grid, apps in ((self.favourite_title, self.favourite_grid, [] if query else favourites),
+        recent = [by_package[p] for p in self.recent if p in by_package][:8]
+        for heading, grid, apps in ((self.recent_title, self.recent_grid, [] if query else recent),
+                                    (self.favourite_title, self.favourite_grid, [] if query else favourites),
                                     (self.all_title, self.grid, self.all_apps)):
             grid.remove_all()
             shown = [a for a in apps if not query or query in a.name.lower()]
