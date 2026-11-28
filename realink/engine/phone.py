@@ -317,7 +317,7 @@ def _entries(items, contact=False):
 
 
 class CompanionMessages:
-    """The same methods the Messages page calls on the KDE Connect engine."""
+    """What the Messages page calls: conversations, threads, sending and replies."""
 
     def __init__(self, companion):
         self.companion = companion
@@ -381,7 +381,7 @@ def _icon_file(data, cache):
 
 
 class CompanionNotifications:
-    """The same methods the side panel calls on the KDE Connect notifications engine."""
+    """What the side panel calls: list, dismiss, reply and clear."""
 
     def __init__(self, companion, cache=ICON_CACHE):
         self.companion, self.cache = companion, cache

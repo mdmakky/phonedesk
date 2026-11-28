@@ -1,22 +1,13 @@
 import logging
-import threading
-
-from gi.repository import GLib
-
 import time
 
 from .. import settings
-from ..engine.bus import EngineError
-from ..engine.features import Features
-from ..engine.mirror import Mirror
-from ..engine.notifications import Notifications
 from ..engine.phone import CompanionNotifications
 from .widgets import Gtk, button, clear, label, row
 
 
-KDE_ACCESS_OFF = ("Notification access is off for KDE Connect on the phone, "
-                  "so nothing can show up here. After allowing it, close KDE Connect on the "
-                  "phone and open it again.")
+ACCESS_OFF = ("Notification access is off for PhoneDesk on the phone. "
+              "Open PhoneDesk on the phone and allow it.")
 
 
 class SidePanel(Gtk.Box):
@@ -24,11 +15,9 @@ class SidePanel(Gtk.Box):
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=14, width_request=332)
         self.set_hexpand(False)  # children expand inside the column, the column itself stays fixed
         self.guard = guard  # runs an action, turning EngineError into a toast
-        self.features = self.notes = None
+        self.notes = None
         self.drafts, self.shown = {}, None
         self.pinned = set()  # notification ids pinned to the top for this session
-        self.mirror, self.addresses = Mirror(), []
-        self.access, self.checking = None, False  # notification access: None until adb can tell
 
         self.name = label("device")
         self.link_icon = Gtk.Image(icon_name="network-wireless-symbolic")
@@ -65,8 +54,7 @@ class SidePanel(Gtk.Box):
                                          lambda: self._next_ringer())
         self.play = self._quick("Play or pause phone media", "audio-x-generic-symbolic",
                                 lambda: self.guard(self._media, "PlayPause"))
-        self.companion = None  # our own phone app, preferred when it is connected
-        self.waiting = False  # True while the paired phone app is still connecting
+        self.companion = None  # set by the app once the phone link is up
         self.ring = self._quick("Ring my phone", "find-location-symbolic", lambda: self.guard(self._ring))
         self.send_files, self.mirror_screen = send_files, mirror_screen
         self.phone_state = {"dnd": None, "ringer": None}
@@ -94,12 +82,7 @@ class SidePanel(Gtk.Box):
         self.warning = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, visible=False)
         self.warning.add_css_class("note-card")
         self.warning.add_css_class("warning-card")
-        text = self.warning_text = label("body", KDE_ACCESS_OFF)
-        self.open_setting = Gtk.Button(label="Open that setting on the phone", halign=Gtk.Align.START)
-        self.open_setting.add_css_class("link-action")
-        self.open_setting.connect("clicked", lambda _b: self._open_setting())
-        self.warning.append(text)
-        self.warning.append(self.open_setting)
+        self.warning.append(label("body", ACCESS_OFF))
 
         for w in (phone, self.actions, self.media, Gtk.Separator(), header, self.warning, scroll):
             self.append(w)
@@ -111,32 +94,27 @@ class SidePanel(Gtk.Box):
         self.actions.append(b)
         return b
 
-    def show(self, bus, device):
-        self.features = Features(bus, device.id)
-        own = self.companion is not None and self.companion.active() is not None
-        # our own phone app wins; KDE Connect only fills in while it is not connected
-        self.notes = CompanionNotifications(self.companion) if own else Notifications(bus, device.id)
-        self.name.set_label(device.name)
-        online = device.reachable
+    def show(self, phone, online):
+        self.notes = CompanionNotifications(self.companion)
+        self.name.set_label(phone["name"])
         self.actions.set_sensitive(online)
         self.media.set_sensitive(online)
         self.stats.set_visible(online)
-        self.state.set_label("Connected" if online else "Disconnected")
+        self.state.set_label("Connected" if online else "Not connected")
         (self.dot.add_css_class if online else self.dot.remove_css_class)("online")
         if not online:
             self.media.set_visible(False)
             self.warning.set_visible(False)
-            self._message("Phone not reachable", "Check both are on the same Wi-Fi.")
+            self._message("Waiting for your phone", "Open PhoneDesk on the phone. Both need the same Wi-Fi.")
             return
-        signal = self.companion.signal() if own else self.features.signal()
+        signal = self.companion.signal()
         self.signal_icon.set_visible(signal is not None)
         self.signal_kind.set_visible(signal is not None)
         if signal:
             level = ("none", "weak", "ok", "good", "excellent")[signal[0]]
             self.signal_icon.set_from_icon_name(f"network-cellular-signal-{level}-symbolic")
             self.signal_kind.set_label(signal[1])
-        battery = (self.companion.battery() if self.companion and self.companion.active()
-                   else self.features.battery())
+        battery = self.companion.battery()
         self.battery_icon.set_visible(battery is not None)
         self.battery.set_label("")
         if battery:
@@ -144,79 +122,27 @@ class SidePanel(Gtk.Box):
             suffix = "-charging" if battery[1] and level < 100 else ""
             self.battery_icon.set_from_icon_name(f"battery-level-{level}{suffix}-symbolic")
             self.battery.set_label(f"{battery[0]}%")
-        self.ring.set_visible(self.features.has("findmyphone"))
-        media = self.companion.media() if own else self.features.media()
+        media = self.companion.media()
         self.media.set_visible(bool(media and media[0]))
         playing = bool(media and media[2])
         (self.play.add_css_class if playing else self.play.remove_css_class)("on")
         if media:
             self.track.set_label(" · ".join(filter(None, media[:2])))
-        if self.waiting:
-            self.warning.set_visible(False)
-            self._message("Connecting to your phone\u2026", "Notifications appear in a moment.")
-            return
-        if own:
-            off = self.companion.notification_access() is False
-            self.warning_text.set_label("Notification access is off for PhoneDesk on the phone. "
-                                        "Open PhoneDesk on the phone and allow it.")
-            self.open_setting.set_visible(False)
-            self.warning.set_visible(off)
-        elif not self.features.has("notifications"):
-            self._message("Notifications are off", "Allow notification access for KDE Connect on the phone.")
-            return
+        self.warning.set_visible(self.companion.notification_access() is False)
         self.guard(self._fill)
-        if not own:
-            self.warning_text.set_label(KDE_ACCESS_OFF)
-            self.open_setting.set_visible(True)
-            self._check_access()
-        self._read_phone_state()
-
-    def _adb(self, work, done=lambda _result: None):
-        """Run adb off the UI thread. Without adb the answer stays unknown."""
-        addresses = list(self.addresses)
-
-        def run():
-            result = None
-            try:
-                serial = self.mirror.serial(addresses) if self.mirror.installed() else None
-                if serial:
-                    result = work(serial)
-            except EngineError:
-                pass
-            GLib.idle_add(lambda: done(result) and False)
-
-        threading.Thread(target=run, daemon=True).start()
+        self._show_phone_state({"dnd": self.companion.dnd(), "ringer": self.companion.ringer()})
 
     RINGER = {2: ("audio-volume-high-symbolic", "Ringer: sound"),
               1: ("phone-vibrate-symbolic", "Ringer: vibrate"),
               0: ("audio-volume-muted-symbolic", "Ringer: silent")}
 
     def _ring(self):
-        if self.companion and self.companion.active():
-            self.companion.ring()
-        else:
-            self.features.ring()
-
-    def _own(self):
-        return self.companion is not None and self.companion.active() is not None
+        self.companion.ring()
 
     def _media(self, action):
-        (self.companion if self._own() else self.features).media_action(action)
-
-    def _read_phone_state(self):
-        if self._own():  # the phone app reports these itself, no adb needed
-            self._show_phone_state({"dnd": self.companion.dnd(), "ringer": self.companion.ringer()})
-            return
-        def work(serial):
-            return {"dnd": self.mirror.dnd(serial), "ringer": self.mirror.ringer(serial)}
-        self._adb(work, self._show_phone_state)
+        self.companion.media_action(action)
 
     def _show_phone_state(self, state):
-        if not state:
-            # without wireless debugging these two cannot be read or changed
-            for b in (self.dnd_button, self.ringer_button):
-                b.set_tooltip_text("Needs Wireless debugging, see the Apps tab")
-            return
         self.phone_state = state
         (self.dnd_button.add_css_class if state["dnd"] else self.dnd_button.remove_css_class)("on")
         self.dnd_button.set_tooltip_text("Do not disturb " + ("on" if state["dnd"] else "off"))
@@ -227,38 +153,12 @@ class SidePanel(Gtk.Box):
          self.ringer_button.remove_css_class)("on")
 
     def _toggle_dnd(self):
-        on = not self.phone_state["dnd"]
-        if self._own():
-            self.guard(self.companion.set_dnd, on)
-            return
-        self._adb(lambda serial: (self.mirror.set_dnd(serial, on), True)[1],
-                  lambda ok: ok and self._read_phone_state())
+        self.guard(self.companion.set_dnd, not self.phone_state["dnd"])
 
     def _next_ringer(self):
         current = self.phone_state["ringer"]
-        if current is None:
-            self._read_phone_state()
-            return
-        target = {2: 1, 1: 0, 0: 2}[current]  # sound, vibrate, silent, back to sound
-        if self._own():
-            self.guard(self.companion.set_ringer, target)
-            return
-        self._adb(lambda serial: (self.mirror.set_ringer(serial, target), True)[1],
-                  lambda ok: ok and self._read_phone_state())
-
-    def _check_access(self):
-        if self.checking or self.access or not self.addresses:
-            return
-        self.checking = True
-
-        def done(access):
-            self.checking, self.access = False, access
-            self.warning.set_visible(access is False)
-
-        self._adb(self.mirror.has_notification_access, done)
-
-    def _open_setting(self):
-        self._adb(self.mirror.open_notification_settings)
+        if current in (0, 1, 2):
+            self.guard(self.companion.set_ringer, {2: 1, 1: 0, 0: 2}[current])  # sound, vibrate, silent, sound
 
     def _message(self, title, text):
         self.shown = None
@@ -277,7 +177,7 @@ class SidePanel(Gtk.Box):
             return  # rebuilding would drop focus from a reply being typed
         if not notes:
             self._message("No notifications", "New phone notifications show up here. If the phone has some, "
-                          "allow Notification access for KDE Connect.")
+                          "allow notification access for PhoneDesk.")
             self.shown = notes
             return
         self.shown = notes

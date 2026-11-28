@@ -149,12 +149,12 @@ class SettingsPage(Gtk.Box):
         if self.device_name:
             remove = Gtk.Button(label="Remove")
             remove.connect("clicked", lambda _b: self._confirm_remove())
-            devices.append(card(self.device_name, "Paired through KDE Connect", remove))
+            devices.append(card(self.device_name, "Linked through the PhoneDesk phone app", remove))
         else:
-            devices.append(card("No phone linked", "Open KDE Connect on the phone to pair"))
+            devices.append(card("No phone linked", "Install PhoneDesk on the phone, then pair it"))
         pair = Gtk.Button(label="Pair")
         pair.connect("clicked", lambda _b: self.on_pair())
-        devices.append(card("Pair the PhoneDesk phone app", "Works without KDE Connect or debugging", pair))
+        devices.append(card("Pair a phone", "Shows a code to scan with the PhoneDesk phone app", pair))
         page.append(devices)
 
     def _confirm_remove(self):
@@ -169,5 +169,5 @@ class SettingsPage(Gtk.Box):
     def _about(self, page):
         about = group("About PhoneDesk")
         about.append(card("PhoneDesk", f"Version {VERSION}"))
-        about.append(card("Built on", "KDE Connect, PipeWire telephony, BlueZ and scrcpy"))
+        about.append(card("Built on", "GTK, libadwaita, GStreamer, PipeWire telephony and BlueZ"))
         page.append(about)

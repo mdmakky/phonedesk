@@ -1,44 +1,11 @@
-import subprocess
 import tempfile
 import time
 import unittest
 from pathlib import Path
 
 from realink import settings
-from realink.engine.calls import AG, CALL, ROOT, Calls
-from realink.engine.mirror import App, Mirror, launcher_entry, recent_packages
+from realink.engine.calls import AG, ROOT, Calls
 from tests.fakebus import FakeBus
-from tests.test_mirror import mirror
-
-
-class PhoneControlTest(unittest.TestCase):
-    def test_dnd_reads_zen_mode(self):
-        self.assertFalse(mirror(shell="0\n")[0].dnd("S"))
-        self.assertTrue(mirror(shell="1\n")[0].dnd("S"))
-
-    def test_set_dnd(self):
-        m, run = mirror(shell="")
-        m.set_dnd("S", True)
-        m.set_dnd("S", False)
-        self.assertEqual([c[0][-1] for c in run.calls], ["on", "off"])
-
-    def test_ringer_rejects_unknown_mode(self):
-        with self.assertRaises(ValueError):
-            mirror(shell="")[0].set_ringer("S", 7)
-
-    def test_recent_packages_in_order_without_duplicates_or_launcher(self):
-        text = ("  realActivity={com.whatsapp/.Main}\n  realActivity=com.sec.android.app.launcher/.Home\n"
-                "  realActivity={org.a.b/org.a.b.X}\n  realActivity=com.whatsapp/.Other\n")
-        self.assertEqual(recent_packages(text, {"com.sec.android.app.launcher"}), ["com.whatsapp", "org.a.b"])
-
-
-class LauncherTest(unittest.TestCase):
-    def test_entry_quotes_and_rejects_bad_package(self):
-        text = launcher_entry(App("My \"Chat\"\nApp", "org.example.chat"), "/home/x/My Apps/rea")
-        self.assertIn("Name=My \"Chat\" App\n", text)
-        self.assertIn('Exec=env "PYTHONPATH=/home/x/My Apps/rea" python3 -m realink --open-app org.example.chat\n', text)
-        with self.assertRaises(ValueError):
-            launcher_entry(App("x", "bad;rm"), "/s")
 
 
 class CallControlTest(unittest.TestCase):

@@ -1,14 +1,12 @@
 from gi.repository import Gio, GLib
 
-SERVICE = "org.kde.kdeconnect"
-
 
 class EngineError(Exception):
     pass
 
 
 class Bus:
-    def __init__(self, service=SERVICE, system=False):
+    def __init__(self, service, system=False):
         self._service = service
         try:
             self._conn = Gio.bus_get_sync(Gio.BusType.SYSTEM if system else Gio.BusType.SESSION)

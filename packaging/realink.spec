@@ -6,13 +6,14 @@ License:        LicenseRef-Not-Specified
 Source0:        %{name}-%{version}.tar.gz
 BuildArch:      noarch
 
-Requires:       python3 python3-gobject gtk4 libadwaita
-Requires:       kdeconnectd fuse-sshfs bluez-obexd
-Recommends:     android-tools
+Requires:       python3 python3-gobject gtk4 libadwaita qrencode openssl avahi
+Requires:       gstreamer1-plugins-base gstreamer1-plugins-bad-free gstreamer1-plugin-gtk4
+Requires:       gstreamer1-plugin-openh264 bluez-obexd
 
 %description
 Notifications, SMS, calls, photos, files and screen mirroring for an Android
-phone, built on KDE Connect, PipeWire telephony and scrcpy.
+phone, through the PhoneDesk phone app over the local Wi-Fi. Calls use
+PipeWire telephony over Bluetooth.
 
 %prep
 %autosetup

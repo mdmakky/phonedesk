@@ -1,14 +1,10 @@
-from ..engine.bus import EngineError
-
-
-def view_state(devices):
-    try:
-        device = devices.active()
-    except EngineError:
-        return "no-engine", None
-    if device is None:
+def view_state(phones, active):
+    """phones: the paired PhoneDesk phones; active: the connected one or None."""
+    if not phones:
         return "setup", None
-    return ("ready" if device.reachable else "offline"), device
+    if active and any(p["id"] == active["id"] for p in phones):
+        return "ready", active
+    return "offline", phones[0]
 
 
 def call_ended(previous, current):
