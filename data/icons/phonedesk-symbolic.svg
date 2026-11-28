@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs><mask id="cut"><rect width="1024" height="1024" fill="#fff"/>
+    <rect x="566" y="374" width="324" height="500" rx="88" fill="#000"/></mask></defs>
+  <g fill="#fff">
+    <g mask="url(#cut)">
+      <rect x="164" y="250" width="580" height="392" rx="60"/>
+      <rect x="420" y="640" width="68" height="62"/>
+      <rect x="330" y="696" width="248" height="30" rx="15"/>
+    </g>
+    <path fill-rule="evenodd" d="M658 404h140a62 62 0 0 1 62 62v316a62 62 0 0 1-62 62H658a62 62 0 0 1-62-62V466a62 62 0 0 1 62-62zm6 40a28 28 0 0 0-28 28v304a28 28 0 0 0 28 28h128a28 28 0 0 0 28-28V472a28 28 0 0 0-28-28z"/>
+  </g>
+</svg>
