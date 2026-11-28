@@ -140,7 +140,7 @@ class LinkService : Service() {
             opened.send(msg("notifications.access", "granted" to NotificationBridge.granted(this)))
             NotificationBridge.instance?.sendAll()
             data.watch()
-            data.conversations().let(opened::send)  // fills the newest-seen mark for live updates
+            data.markNewest()  // the PC asks for conversations when it shows them
             while (running) {
                 val message = opened.receive()
                 when (message.optString("type")) {

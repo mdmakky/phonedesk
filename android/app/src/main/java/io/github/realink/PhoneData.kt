@@ -43,6 +43,11 @@ class PhoneData(private val context: Context) {
         return out
     }
 
+    /** Remember the newest message so later changes can be reported, without reading every message. */
+    fun markNewest() {
+        newestSeen = maxOf(newestSeen, smsRows(null, null, 1).firstOrNull()?.getLong("uid") ?: 0L)
+    }
+
     fun conversations(): JSONObject {
         val rows = smsRows(null, null, 5000)
         rows.firstOrNull()?.let { newestSeen = maxOf(newestSeen, it.getLong("uid")) }

@@ -66,6 +66,7 @@ class SidePanel(Gtk.Box):
         self.play = self._quick("Play or pause phone media", "audio-x-generic-symbolic",
                                 lambda: self.guard(self.features.media_action, "PlayPause"))
         self.companion = None  # our own phone app, preferred when it is connected
+        self.waiting = False  # True while the paired phone app is still connecting
         self.ring = self._quick("Ring my phone", "find-location-symbolic", lambda: self.guard(self._ring))
         self.send_files, self.mirror_screen = send_files, mirror_screen
         self.phone_state = {"dnd": None, "ringer": None}
@@ -150,6 +151,10 @@ class SidePanel(Gtk.Box):
         (self.play.add_css_class if playing else self.play.remove_css_class)("on")
         if media:
             self.track.set_label(" · ".join(filter(None, media[:2])))
+        if self.waiting:
+            self.warning.set_visible(False)
+            self._message("Connecting to your phone\u2026", "Notifications appear in a moment.")
+            return
         if own:
             off = self.companion.notification_access() is False
             self.warning_text.set_label("Notification access is off for REA Link on the phone. "

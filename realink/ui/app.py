@@ -28,6 +28,7 @@ from .side_panel import SidePanel
 from .state import view_state
 from .widgets import Adw, Gtk, button
 
+STARTUP_GRACE = 6  # seconds
 NO_ENGINE = "KDE Connect service is not available. Install it with: sudo dnf install kdeconnectd"
 
 
@@ -37,6 +38,7 @@ class App(Adw.Application):
         self.start_hidden, self.name_of = background, lambda number: number
         self.started_ms, self.alerted = int(time.time() * 1000), set()
         self.settings, self.accent_css = settings.load(), None
+        self.started = time.monotonic()
         self.window = self.bus = self.devices = self.device = None
         self.watched, self.pending = set(), False
 
@@ -110,7 +112,7 @@ class App(Adw.Application):
 
     def _build(self):
         self.window = Adw.ApplicationWindow(application=self, title="REA Link",
-                                            default_width=1000, default_height=680)
+                                            default_width=1280, default_height=800)
         self._style()
         self._apply_settings(self.settings)
         self.toasts = Adw.ToastOverlay()
@@ -140,7 +142,15 @@ class App(Adw.Application):
         drop = Gtk.DropTarget.new(Gdk.FileList, Gdk.DragAction.COPY)
         drop.connect("drop", lambda _t, files, _x, _y: self._send(files.get_files()))
         self.window.add_controller(drop)
+        if self.calls:
+            # narrow windows: the dial pad gives way so call history keeps a readable width
+            narrow = Adw.Breakpoint.new(Adw.BreakpointCondition.parse("max-width: 1150sp"))
+            for prop, value in (("width-request", 260), ("margin-start", 20), ("margin-end", 20)):
+                narrow.add_setter(self.calls.dial_column, prop, value)
+            self.window.add_breakpoint(narrow)
+            self.window.set_size_request(900, 600)
         GLib.timeout_add_seconds(10, self._tick)
+        GLib.timeout_add_seconds(STARTUP_GRACE + 1, lambda: self.queue_refresh() and False)
 
     def _with_header(self, child, header=None):
         view = Adw.ToolbarView(content=child)
@@ -209,7 +219,7 @@ class App(Adw.Application):
         if calls:
             # shortcut: polls the call list, use ObjectManager signals if the delay is noticed
             GLib.timeout_add_seconds(2, lambda: calls.refresh() or True)
-            calls.refresh()
+            GLib.idle_add(lambda: calls.refresh() and False)  # after the phone-app link is set up
 
         menu = Gtk.MenuButton(icon_name="view-more-symbolic", tooltip_text="More")
         menu.add_css_class("flat")
@@ -333,6 +343,8 @@ class App(Adw.Application):
         self.companion = Companion(self.link)
         self.companion.on_change(self.queue_refresh)
         self.companion.sms_callbacks.append(self._sms)  # desktop alerts for new SMS
+        if self.calls:
+            self.calls.bluetooth_book = not self.pairing.phones()
         self.side.companion = self.companion
         try:
             self.withdraw = announce(Bus("org.freedesktop.Avahi", system=True),
@@ -404,7 +416,13 @@ class App(Adw.Application):
             self.side.show(self.bus, self.device)
             self.photos.set_device(self.bus, self.device.id)
             own = self.companion is not None and self.companion.active() is not None
-            if own:
+            # a paired phone app usually connects within seconds; don't flash KDE data meanwhile
+            waiting = not own and self.companion is not None and bool(self.pairing.phones()) \
+                and time.monotonic() - self.started < STARTUP_GRACE
+            self.side.waiting = waiting
+            if waiting:
+                pass
+            elif own:
                 self.messages.set_device(None, "companion", CompanionMessages(self.companion))
             else:
                 self.messages.set_device(self.bus, self.device.id)

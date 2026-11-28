@@ -38,3 +38,31 @@ class FixedColumnTest(unittest.TestCase):
         for name, widget in columns.items():
             with self.subTest(name):
                 self.assertFalse(widget.compute_expand(Gtk.Orientation.HORIZONTAL))
+
+
+@unittest.skipUnless(HAS_DISPLAY, "needs a display")
+class RedrawTest(unittest.TestCase):
+    def test_messages_seen_again_do_not_redraw(self):
+        from realink.engine.messages import Message
+        from realink.ui.messages_page import MessagesPage
+        page = MessagesPage(lambda *_: None)
+        page.pending = False
+        first = Message(1, 10, "hi", ("1",), 100, True, True)
+        page._add(first)
+        self.assertTrue(page.pending)
+        page.pending = False
+        page._add(Message(1, 10, "hi", ("1",), 100, True, True))  # the phone sent the same list again
+        self.assertFalse(page.pending)
+        page._add(Message(1, 10, "hi", ("1",), 100, True, False))  # read state changed
+        self.assertTrue(page.pending)
+
+    def test_other_threads_do_not_redraw_the_open_chat(self):
+        from realink.engine.messages import Message
+        from realink.ui.messages_page import MessagesPage
+        page = MessagesPage(lambda *_: None)
+        page.current = 1
+        page.thread_dirty = False
+        page._add(Message(2, 20, "x", ("2",), 100, True, True))
+        self.assertFalse(page.thread_dirty)
+        page._add(Message(1, 11, "y", ("1",), 100, True, True))
+        self.assertTrue(page.thread_dirty)

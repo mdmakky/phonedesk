@@ -20,6 +20,8 @@ class MessagesPage(Gtk.Box):
         self.latest, self.threads = {}, {}  # thread -> newest Message, thread -> {uid: Message}
         self.name_of = lambda number: number
         self.pending, self.watched = False, set()
+        self.thread_dirty = True
+        self.drawing = 0
         self.wanted = set()  # attachment names to open when they arrive
 
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=360,
@@ -106,7 +108,12 @@ class MessagesPage(Gtk.Box):
         self.messages.request_all()
 
     def _add(self, message):
-        self.threads.setdefault(message.thread, {})[message.uid] = message
+        thread = self.threads.setdefault(message.thread, {})
+        if thread.get(message.uid) == message:
+            return  # the phone re-sent what is already shown: redrawing would only stutter
+        thread[message.uid] = message
+        if message.thread == self.current:
+            self.thread_dirty = True
         newest = self.latest.get(message.thread)
         if newest is None or message.date >= newest.date:
             self.latest[message.thread] = message
@@ -124,17 +131,25 @@ class MessagesPage(Gtk.Box):
     def _render(self):
         self.pending = False
         self._render_list()
-        self._render_thread()
+        if self.thread_dirty:
+            self._render_thread()
         return False
 
     def _render_list(self):
         self.on_unread(sum(m.incoming and not m.read for m in self.latest.values()))
         query = self.search.get_text().strip().lower()
         clear(self.listbox)
-        for message in sorted(self.latest.values(), key=lambda m: m.date, reverse=True):
+        shown = [m for m in sorted(self.latest.values(), key=lambda m: m.date, reverse=True)
+                 if not query or query in self._title(m).lower() or query in m.body.lower()]
+        self.drawing += 1
+        self._draw_rows(shown, self.drawing)
+
+    def _draw_rows(self, messages, generation, chunk=25):
+        """A screenful now, the rest while the window stays responsive."""
+        if generation != self.drawing:
+            return False  # a newer list replaced this one
+        for message in messages[:chunk]:
             title = self._title(message)
-            if query and query not in title.lower() and query not in message.body.lower():
-                continue
             preview = " ".join(message.body.split()) or "Attachment"
             r = row(title, preview)
             r.set_title_lines(1)
@@ -147,6 +162,9 @@ class MessagesPage(Gtk.Box):
             if message.thread == self.current:
                 r.add_css_class("current")
             self.listbox.append(dated(r, stamp(message.date)))
+        if messages[chunk:]:
+            GLib.idle_add(self._draw_rows, messages[chunk:], generation, chunk)
+        return False
 
     def open(self, thread):
         """Show a conversation, or the new-message form when thread is None."""
@@ -156,9 +174,11 @@ class MessagesPage(Gtk.Box):
         self.number.set_visible(thread is None)
         if thread is not None:
             self.guard(self.messages.request_thread, thread)
+        self.thread_dirty = True
         self._render()
 
     def _render_thread(self):
+        self.thread_dirty = False
         while child := self.bubbles.get_first_child():
             self.bubbles.remove(child)
         newest = self.latest.get(self.current)

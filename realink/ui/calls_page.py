@@ -23,6 +23,8 @@ class CallsPage(Gtk.Box):
         self.on_contacts, self.fetched = on_contacts, False
         self.on_ring = on_ring
         self.fetch_phonebook = None  # the phone app's (contacts, history); None uses Bluetooth
+        self.bluetooth_book = True  # off while a phone app is paired, it answers faster
+        self.drawing = 0
         self.connect("map", lambda _w: self.load())  # fresh history each time the tab opens
 
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, hexpand=True,
@@ -48,6 +50,7 @@ class CallsPage(Gtk.Box):
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=336,
                         margin_top=24, margin_bottom=16, margin_start=56, margin_end=56)
         right.set_hexpand(False)
+        self.dial_column = right
         self.search = Gtk.SearchEntry(placeholder_text="Search your contacts")
         self.search.connect("search-changed", lambda _e: self._search())
         self.matches = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START)
@@ -161,6 +164,8 @@ class CallsPage(Gtk.Box):
     def load(self):
         fetch = self.fetch_phonebook
         if fetch is None:
+            if not self.bluetooth_book:
+                return
             try:
                 address = self.calls.address()
             except EngineError:
@@ -196,11 +201,22 @@ class CallsPage(Gtk.Box):
         self.on_contacts(self.contacts)
         self.note.set_label("" if history else "The phone shared no call history.")
         clear(self.history)
-        for e in sorted(history, key=lambda e: e.when.timestamp() if e.when else 0, reverse=True):
+        ordered = sorted(history, key=lambda e: e.when.timestamp() if e.when else 0, reverse=True)
+        self.drawing += 1
+        self._draw_rows(ordered, self.drawing)
+        self._search()
+
+    def _draw_rows(self, entries, generation, chunk=30):
+        """Build history rows a screenful at a time so the window never freezes on a long log."""
+        if generation != self.drawing:
+            return False  # a newer history replaced this one
+        for e in entries[:chunk]:
             number = e.numbers[0] if e.numbers else ""
             when = e.when.strftime("%d-%m-%Y at %H:%M") if e.when else ""
             self.history.append(self._history_row(e, number, when))
-        self._search()
+        if entries[chunk:]:
+            GLib.idle_add(self._draw_rows, entries[chunk:], generation, chunk)
+        return False
 
     def _dial(self):
         self.guard(self.calls.dial, self.entry.get_text())
