@@ -1,7 +1,6 @@
 package io.github.realink
 
 import android.content.Context
-import android.os.Build
 import android.provider.Settings
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -26,9 +25,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
-import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
+import androidx.compose.material3.Typography
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
@@ -53,30 +63,35 @@ import kotlin.math.PI
 /** Frosted glass over the user's own wallpaper; one accent from the wallpaper when Android offers it. */
 @Immutable
 data class GlassColors(
-    val scrim: Color, val ink: Color, val sub: Color, val glass: Color, val hair: Color, val edge: Color,
+    val dark: Boolean, val scrim: Color, val ink: Color, val sub: Color, val glass: Color, val hair: Color, val edge: Color,
     val chip: Color, val track: Color, val accent: Color, val onInk: Color, val warn: Color, val error: Color,
 )
 
-fun glassColors(context: Context, dark: Boolean): GlassColors {
-    val dynamic = Build.VERSION.SDK_INT >= 31
-    val accent = when {
-        dynamic && dark -> dynamicDarkColorScheme(context).primary
-        dynamic -> dynamicLightColorScheme(context).primary
-        dark -> Color(0xFFB9A7FF)
-        else -> Color(0xFF5B4CF0)
-    }
-    return if (dark) GlassColors(
-        scrim = Color(0x61000000), ink = Color(0xFFF5F5F7), sub = Color(0x9EF5F5F7), glass = Color(0x8516161A),
-        hair = Color(0x14FFFFFF), edge = Color(0x3DFFFFFF), chip = Color(0x14FFFFFF), track = Color(0x2EFFFFFF),
-        accent = accent, onInk = Color(0xFF111114), warn = Color(0xFFFFC56B), error = Color(0xFFFF8A80),
-    ) else GlassColors(
-        scrim = Color(0x4DFFFFFF), ink = Color(0xFF111114), sub = Color(0x94111114), glass = Color(0x94FFFFFF),
-        hair = Color(0x0F000000), edge = Color(0xF2FFFFFF), chip = Color(0x0F111114), track = Color(0x24111114),
-        accent = accent, onInk = Color(0xFFFFFFFF), warn = Color(0xFF9A5B00), error = Color(0xFFB3261E),
-    )
+/** The scrim is strong on purpose: any wallpaper, bright or busy, only tints the frost and never fights the text. */
+fun glassColors(dark: Boolean): GlassColors = if (dark) GlassColors(
+    dark = true, scrim = Color(0xB3000000), ink = Color(0xFFF5F5F7), sub = Color(0xA6F5F5F7), glass = Color(0xD11C1C1F),
+    hair = Color(0x1AFFFFFF), edge = Color(0x3DFFFFFF), chip = Color(0x1AFFFFFF), track = Color(0x33FFFFFF),
+    accent = Color(0xFFB9A7FF), onInk = Color(0xFF111114), warn = Color(0xFFFFC56B), error = Color(0xFFFF8A80),
+) else GlassColors(
+    dark = false, scrim = Color(0xEBF2F2F7), ink = Color(0xFF111114), sub = Color(0x9E111114), glass = Color(0xEBFFFFFF),
+    hair = Color(0x14000000), edge = Color(0xFFFFFFFF), chip = Color(0x0D111114), track = Color(0x1F111114),
+    accent = Color(0xFF5B4CF0), onInk = Color(0xFFFFFFFF), warn = Color(0xFF9A5B00), error = Color(0xFFB3261E),
+)
+
+/** Our own face, so a phone-wide novelty font never reaches this app. Inter, SIL OFL 1.1. */
+@OptIn(ExperimentalTextApi::class)
+val Inter = FontFamily(listOf(400, 500, 600, 700).map { w ->
+    Font(R.font.inter, FontWeight(w), variationSettings = FontVariation.Settings(FontVariation.weight(w)))
+})
+
+fun interTypography() = Typography().run {
+    fun TextStyle.inter() = copy(fontFamily = Inter)
+    Typography(displayLarge.inter(), displayMedium.inter(), displaySmall.inter(), headlineLarge.inter(),
+        headlineMedium.inter(), headlineSmall.inter(), titleLarge.inter(), titleMedium.inter(), titleSmall.inter(),
+        bodyLarge.inter(), bodyMedium.inter(), bodySmall.inter(), labelLarge.inter(), labelMedium.inter(), labelSmall.inter())
 }
 
-val LocalGlass = staticCompositionLocalOf { GlassColors(Color.Black, Color.White, Color.Gray, Color.DarkGray,
+val LocalGlass = staticCompositionLocalOf { GlassColors(false, Color.Black, Color.White, Color.Gray, Color.DarkGray,
     Color.Gray, Color.Gray, Color.Gray, Color.Gray, Color.Magenta, Color.Black, Color.Yellow, Color.Red) }
 val LocalReduceMotion = staticCompositionLocalOf { false }
 
@@ -95,6 +110,8 @@ fun GlassPanel(modifier: Modifier = Modifier, shape: RoundedCornerShape = Corner
     val g = LocalGlass.current
     Box(
         modifier
+            // light mode lifts panels off the frost with a soft, offset shadow; dark mode relies on the edge light
+            .then(if (g.dark) Modifier else Modifier.shadow(14.dp, shape, ambientColor = Color(0x0F000000), spotColor = Color(0x1F000000)))
             .clip(shape)
             .background(g.glass)
             .border(1.dp, Brush.verticalGradient(listOf(g.edge, g.hair, g.hair)), shape),
@@ -117,9 +134,39 @@ fun Modifier.pressable(label: String, enabled: Boolean = true, onClick: () -> Un
 @Composable
 fun Chip(text: String, mark: Boolean = false) {
     val g = LocalGlass.current
-    Box(Modifier.clip(RoundedCornerShape(14.dp)).background(g.chip).padding(horizontal = 12.dp, vertical = 7.dp)) {
-        Text(if (mark) "✓  $text" else text, color = if (mark) g.ink else g.sub, fontSize = 13.sp,
-            fontWeight = FontWeight.Medium, style = TextStyle(fontFeatureSettings = "tnum"))
+    Row(Modifier.clip(RoundedCornerShape(14.dp)).background(g.chip).padding(start = if (mark) 9.dp else 12.dp, end = 12.dp, top = 7.dp, bottom = 7.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (mark) Glyph(GlyphKind.Check, g.accent, Modifier.padding(end = 6.dp).size(14.dp))
+        Text(text, color = if (mark) g.ink else g.sub, fontSize = 13.sp, fontWeight = FontWeight.Medium,
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"))
+    }
+}
+
+enum class GlyphKind { Check, Send, Paste }
+
+/** The app's few icons, drawn in one stroke weight with round ends. */
+@Composable
+fun Glyph(kind: GlyphKind, color: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val u = size.minDimension / 24f
+        val pen = Stroke(width = 1.9f * u, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        fun path(vararg points: Pair<Float, Float>) = Path().apply {
+            points.forEachIndexed { i, (x, y) -> if (i == 0) moveTo(x * u, y * u) else lineTo(x * u, y * u) }
+        }
+        when (kind) {
+            GlyphKind.Check -> drawPath(path(5f to 12.5f, 10f to 17.5f, 19f to 7f), color, style = pen)
+            GlyphKind.Send -> {  // arrow rising out of a tray
+                drawPath(path(12f to 15f, 12f to 4f), color, style = pen)
+                drawPath(path(7.5f to 8.5f, 12f to 4f, 16.5f to 8.5f), color, style = pen)
+                drawPath(path(4.5f to 14f, 4.5f to 19.5f, 19.5f to 19.5f, 19.5f to 14f), color, style = pen)
+            }
+            GlyphKind.Paste -> {  // clipboard
+                drawRoundRect(color, Offset(5f * u, 5.5f * u), Size(14f * u, 15f * u), CornerRadius(3f * u), style = pen)
+                drawRoundRect(color, Offset(9f * u, 3.5f * u), Size(6f * u, 4f * u), CornerRadius(1.5f * u), style = pen)
+                drawPath(path(9f to 12.5f, 15f to 12.5f), color, style = pen)
+                drawPath(path(9f to 16f, 13f to 16f), color, style = pen)
+            }
+        }
     }
 }
 
@@ -161,11 +208,11 @@ fun StateLine(text: String, color: Color, breathing: Boolean) {
     val transition = rememberInfiniteTransition(label = "breath")
     val halo by transition.animateFloat(0.10f, 0.32f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Reverse), label = "halo")
     androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-        Canvas(Modifier.padding(end = 10.dp).height(18.dp).fillMaxWidth(0.06f)) {
+        Canvas(Modifier.padding(end = 8.dp).size(18.dp)) {
             val c = Offset(size.width / 2, size.height / 2)
             if (breathing) drawCircle(color.copy(alpha = if (reduce) 0.2f else halo), 9.dp.toPx(), c)
             drawCircle(color, 4.dp.toPx(), c)
         }
-        Text(text.uppercase(), color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.6.sp)
+        Text(text, color = color, fontSize = 15.sp, fontWeight = FontWeight.Medium)
     }
 }

@@ -5,7 +5,6 @@ import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
@@ -112,13 +111,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         store = Store(this)
         enableEdgeToEdge()
+        window.isNavigationBarContrastEnforced = false  // our own frost already sits under the gesture bar
         if (store.paired) LinkService.start(this)
         setContent {
             val dark = isSystemInDarkTheme()
             val context = LocalContext.current
-            val glass = remember(dark) { glassColors(context, dark) }
+            val glass = remember(dark) { glassColors(dark) }
             CompositionLocalProvider(LocalGlass provides glass, LocalReduceMotion provides reduceMotion(context)) {
-                MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = glass.accent) else lightColorScheme(primary = glass.accent)) {
+                MaterialTheme(colorScheme = if (dark) darkColorScheme(primary = glass.accent) else lightColorScheme(primary = glass.accent),
+                    typography = remember { interTypography() }) {
                     Box(Modifier.fillMaxSize().background(glass.scrim)) {
                         val status by LinkState.status.collectAsState()
                         Screen(status)
@@ -171,7 +172,6 @@ class MainActivity : ComponentActivity() {
         "battery" to getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
     )
 
-    private fun batteryLevel() = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
 
     private fun unpair() {
         store.forget()
@@ -208,8 +208,8 @@ class MainActivity : ComponentActivity() {
         val g = LocalGlass.current
         var menu by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth().height(64.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.app_name).uppercase(), color = g.sub, fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold, letterSpacing = 1.sp, modifier = Modifier.weight(1f))
+            Text(stringResource(R.string.app_name), color = g.ink, fontSize = 17.sp,
+                fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp, modifier = Modifier.weight(1f))
             if (paired) Box {
                 GlassPanel(Modifier.size(40.dp).pressable("Phone options") { menu = true }, CircleShape) {
                     Text(store.pcName.take(2).uppercase(), color = g.ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
@@ -227,9 +227,8 @@ class MainActivity : ComponentActivity() {
         val g = LocalGlass.current
         GlassPanel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(22.dp)) {
-                StateLine("Not linked yet", g.sub, breathing = false)
-                Text("Link this phone\nto your PC", color = g.ink, fontSize = 32.sp, lineHeight = 34.sp,
-                    fontWeight = FontWeight.Bold, letterSpacing = (-1).sp, modifier = Modifier.padding(top = 10.dp))
+                Text("Link this phone\nto your PC", color = g.ink, fontSize = 32.sp, lineHeight = 36.sp,
+                    fontWeight = FontWeight.Bold, letterSpacing = (-0.9).sp)
                 Spacer(Modifier.height(20.dp))
                 LinkDrawing(live = false)
                 Spacer(Modifier.height(16.dp))
@@ -267,29 +266,26 @@ class MainActivity : ComponentActivity() {
         }
 
         val (stateText, stateColor, live) = when (status) {
-            is LinkStatus.Connected -> Triple("Linked", g.accent, true)
+            is LinkStatus.Connected -> Triple("Linked over Wi-Fi, encrypted", g.accent, true)
             LinkStatus.WrongPc -> Triple("Not your PC", g.error, false)
             else -> Triple("Looking for it on this Wi-Fi", g.warn, false)
         }
         GlassPanel(Modifier.fillMaxWidth()) {
             Column(Modifier.padding(22.dp)) {
+                Text(store.pcName, color = g.ink, fontSize = 34.sp, lineHeight = 38.sp, fontWeight = FontWeight.Bold,
+                    letterSpacing = (-1).sp, maxLines = 2)
+                Spacer(Modifier.height(6.dp))
                 StateLine(stateText, stateColor, breathing = live)
-                Text(store.pcName, color = g.ink, fontSize = 34.sp, lineHeight = 36.sp, fontWeight = FontWeight.Bold,
-                    letterSpacing = (-1.2).sp, maxLines = 2, modifier = Modifier.padding(top = 10.dp))
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(22.dp))
                 LinkDrawing(live)
-                Spacer(Modifier.height(14.dp))
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Chip("Wi-Fi"); Chip("Encrypted"); Chip("Battery ${batteryLevel()}%")
-                }
             }
         }
 
         Row(Modifier.fillMaxWidth().padding(start = 6.dp, end = 6.dp, top = 26.dp, bottom = 12.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            Text(Steps.headline(steps.left).uppercase(), color = g.sub, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.6.sp, modifier = Modifier.weight(1f))
-            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            Text(Steps.headline(steps.left), color = g.ink, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                letterSpacing = (-0.2).sp, modifier = Modifier.weight(1f))
+            if (steps.left > 0) Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 Steps.ALL.forEach { s ->
                     val done = steps.done.contains(s)
                     val alpha by animateFloatAsState(if (done) 1f else 0f, calm(), label = "bar")
@@ -319,31 +315,35 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             } else GlassPanel(Modifier.fillMaxWidth()) {
-                Text("Everything is allowed. You can close this app; it keeps working.", color = g.sub, fontSize = 15.sp,
-                    modifier = Modifier.padding(20.dp))
+                Row(Modifier.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(GlyphKind.Check, g.accent, Modifier.size(22.dp))
+                    Text("Everything is allowed. You can close this app; it keeps working.", color = g.sub, fontSize = 15.sp,
+                        lineHeight = 21.sp, modifier = Modifier.padding(start = 12.dp))
+                }
             }
         }
 
-        if (steps.done.isNotEmpty()) FlowRow(Modifier.padding(top = 12.dp, start = 2.dp),
+        if (steps.left > 0 && steps.done.isNotEmpty()) FlowRow(Modifier.padding(top = 12.dp, start = 2.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             steps.done.forEach { Chip(it.chip, mark = true) }
         }
 
         Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Action("Send to PC", "Files from this phone", Modifier.weight(1f)) { pickFiles.launch(arrayOf("*/*")) }
-            Action("Paste to PC", "What you copied here", Modifier.weight(1f)) { pasteToPc() }
+            Action(GlyphKind.Send, "Send to PC", "Files from this phone", Modifier.weight(1f)) { pickFiles.launch(arrayOf("*/*")) }
+            Action(GlyphKind.Paste, "Paste to PC", "What you copied here", Modifier.weight(1f)) { pasteToPc() }
         }
     }
 
     @Composable
-    private fun Action(title: String, detail: String, modifier: Modifier, onClick: () -> Unit) {
+    private fun Action(icon: GlyphKind, title: String, detail: String, modifier: Modifier, onClick: () -> Unit) {
         val g = LocalGlass.current
         GlassPanel(modifier.heightIn(min = 104.dp).pressable(title, onClick = onClick)) {
             Column(Modifier.padding(16.dp)) {
-                Box(Modifier.size(30.dp).clip(RoundedCornerShape(10.dp)).background(g.chip))
-                Spacer(Modifier.height(12.dp))
-                Text(title, color = g.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                Text(detail, color = g.sub, fontSize = 12.5.sp)
+                Box(Modifier.size(36.dp).clip(RoundedCornerShape(11.dp)).background(g.accent.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center) { Glyph(icon, g.accent, Modifier.size(20.dp)) }
+                Spacer(Modifier.height(14.dp))
+                Text(title, color = g.ink, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, letterSpacing = (-0.2).sp)
+                Text(detail, color = g.sub, fontSize = 13.sp, lineHeight = 17.sp, modifier = Modifier.padding(top = 2.dp))
             }
         }
     }
