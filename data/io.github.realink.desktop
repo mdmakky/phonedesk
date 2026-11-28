@@ -3,6 +3,6 @@ Type=Application
 Name=PhoneDesk
 Comment=Your Android phone on your Linux desktop
 Exec=python3 -m realink
-Icon=phone-symbolic
+Icon=io.github.realink
 Terminal=false
 Categories=Utility;Network;

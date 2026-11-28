@@ -27,8 +27,12 @@ PYTHONPATH=%{_datadir}/%{name}${PYTHONPATH:+:$PYTHONPATH} exec python3 -m realin
 EOF
 chmod 755 %{buildroot}%{_bindir}/%{name}
 sed 's|^Exec=.*|Exec=%{name}|' data/io.github.realink.desktop > %{buildroot}%{_datadir}/applications/io.github.realink.desktop
+install -Dm644 data/icons/phonedesk.svg %{buildroot}%{_datadir}/icons/hicolor/scalable/apps/io.github.realink.svg
+install -Dm644 data/icons/phonedesk-symbolic.svg %{buildroot}%{_datadir}/icons/hicolor/symbolic/apps/io.github.realink-symbolic.svg
 
 %files
 %{_bindir}/%{name}
 %{_datadir}/%{name}
 %{_datadir}/applications/io.github.realink.desktop
+%{_datadir}/icons/hicolor/scalable/apps/io.github.realink.svg
+%{_datadir}/icons/hicolor/symbolic/apps/io.github.realink-symbolic.svg
