@@ -95,3 +95,13 @@ class CallViewWidgetTest(unittest.TestCase):
         calls.now = []
         page.refresh()
         self.assertEqual(page.right_stack.get_visible_child_name(), "idle")
+
+
+@unittest.skipUnless(HAS_DISPLAY, "needs a display")
+class PhotosStartTest(unittest.TestCase):
+    def test_no_source_yet_means_no_load(self):
+        from realink.ui.photos_page import PhotosPage
+        page = PhotosPage(lambda *_: None)
+        page.load_once()
+        self.assertFalse(page.attempted)
+        self.assertTrue(page.load.get_sensitive())

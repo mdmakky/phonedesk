@@ -194,8 +194,8 @@ class PhotosPage(Gtk.Box):
             self._start()
 
     def load_once(self):
-        # first load is automatic, the button reloads or retries
-        if not self.attempted:
+        # first load is automatic, the button reloads or retries; nothing to load before a phone is known
+        if not self.attempted and (self.bus or self.source):
             self._start()
 
     def _open(self, file):
