@@ -17,7 +17,7 @@ import org.json.JSONObject
 class PhoneData(private val context: Context) {
     companion object {
         val PERMISSIONS = arrayOf(Manifest.permission.READ_SMS, Manifest.permission.SEND_SMS,
-            Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG)
+            Manifest.permission.READ_CONTACTS, Manifest.permission.READ_CALL_LOG, Manifest.permission.READ_PHONE_STATE)
         fun granted(context: Context) =
             PERMISSIONS.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
     }

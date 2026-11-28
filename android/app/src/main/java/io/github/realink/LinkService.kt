@@ -39,6 +39,7 @@ class LinkService : Service() {
     private lateinit var store: Store
     private lateinit var data: PhoneData
     private lateinit var files: PhoneFiles
+    private lateinit var status: PhoneStatus
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -60,10 +61,13 @@ class LinkService : Service() {
         store = Store(this)
         data = PhoneData(this)
         files = PhoneFiles(this)
+        status = PhoneStatus(this)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Connection to your PC", NotificationManager.IMPORTANCE_LOW))
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         pinger.scheduleWithFixedDelay({ quietly { link?.send(msg("ping")) } }, 30, 30, TimeUnit.SECONDS)
+        // shortcut: polls every 3 s; switch to change callbacks if battery use shows up
+        pinger.scheduleWithFixedDelay({ quietly { if (link != null) status.sendIfChanged() } }, 3, 3, TimeUnit.SECONDS)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -143,6 +147,7 @@ class LinkService : Service() {
             NotificationBridge.instance?.sendAll()
             data.watch()
             data.markNewest()  // the PC asks for conversations when it shows them
+            status.sendIfChanged(force = true)
             while (running) {
                 val message = opened.receive()
                 when (message.optString("type")) {
@@ -165,6 +170,9 @@ class LinkService : Service() {
                     "file.chunk" -> files.fileChunk(message.optString("id"), message.optString("data"))
                     "file.end" -> files.fileEnd(message.optString("id"))
                     "clipboard" -> files.clipboard(message.optString("text").take(1024 * 1024))
+                    "dnd.set" -> status.setDnd(message.optBoolean("on"))
+                    "ringer.set" -> message.optInt("mode", -1).takeIf { it in 0..2 }?.let(status::setRinger)
+                    "media.action" -> status.media(message.optString("action"))
                 }
             }
             return true
