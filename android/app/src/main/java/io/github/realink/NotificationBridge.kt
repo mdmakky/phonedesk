@@ -71,7 +71,8 @@ class NotificationBridge : NotificationListenerService() {
             ?: extras.getCharSequence(Notification.EXTRA_TEXT))?.toString()
         val ongoing = n.flags and Notification.FLAG_ONGOING_EVENT != 0
         val summary = n.flags and Notification.FLAG_GROUP_SUMMARY != 0
-        if (!Notes.forward(ongoing, summary, sbn.packageName, packageName, title, text)) return null
+        val media = n.category == Notification.CATEGORY_TRANSPORT || extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
+        if (!Notes.forward(ongoing, summary, sbn.packageName, packageName, title, text, media)) return null
         return Notes.toJson(sbn.key, label(sbn.packageName), title.orEmpty(), text.orEmpty(),
             icon(sbn.packageName), sbn.isClearable, replyAction(n) != null)
     }
