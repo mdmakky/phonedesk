@@ -258,7 +258,7 @@ class App(Adw.Application):
         main.append(content)
 
         title = Gtk.Box(spacing=8, margin_start=14, hexpand=True)
-        title.append(Gtk.Image(icon_name="phone-symbolic"))
+        title.append(Gtk.Image(icon_name="io.github.realink", pixel_size=18))  # installed by install.sh / the RPM
         name = Gtk.Label(label="PhoneDesk")
         name.add_css_class("app-name")
         title.append(name)
