@@ -322,6 +322,11 @@ class App(Adw.Application):
         banner.set_default_action("app.show")
         self.send_notification(banner_id, banner)
 
+    def _open_link(self, url):
+        """A web link the user shared on the phone ("continue on PC")."""
+        Gtk.UriLauncher(uri=url).launch(self.window, None, None)
+        self.toast("Opened a link from your phone")
+
     def _screenshot(self, shot):
         """A screenshot just taken on the phone: a banner with its picture, Copy and Save."""
         photos = CompanionPhotos(self.companion)
@@ -449,6 +454,7 @@ class App(Adw.Application):
         self.companion.sms_callbacks.append(self._sms)  # desktop alerts for new SMS
         self.companion.on_note(self._note_banner)
         self.companion.on_screenshot(self._screenshot)
+        self.companion.on_url(self._open_link)
         self.companion.on_file(lambda path: self.toast(f"Received {path.name} in Downloads"))
         self.companion.on_clipboard(self._phone_clipboard)
         self.apps.companion, self.apps.show_screen = self.companion, self._mirror

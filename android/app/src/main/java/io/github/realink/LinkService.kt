@@ -151,6 +151,7 @@ class LinkService : Service() {
             data.watch()
             data.markNewest()  // the PC asks for conversations when it shows them
             status.sendIfChanged(force = true)
+            sendWallpaper(opened)
             while (running) {
                 val message = opened.receive()
                 when (message.optString("type")) {
@@ -193,6 +194,15 @@ class LinkService : Service() {
             if (link === opened) link = null
             opened.close()
         }
+    }
+
+    /** The wallpaper's colours, which Android shares without any permission (the image itself needs one). */
+    private fun sendWallpaper(link: Link) = quietly {
+        val colours = android.app.WallpaperManager.getInstance(this)
+            .getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM) ?: return@quietly
+        val list = listOfNotNull(colours.primaryColor, colours.secondaryColor, colours.tertiaryColor)
+            .map { Shares.hex(it.toArgb()) }
+        link.send(msg("wallpaper", "colors" to org.json.JSONArray(list)))
     }
 
     private fun sendBattery() {
