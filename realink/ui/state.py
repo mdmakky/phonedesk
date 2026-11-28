@@ -23,3 +23,25 @@ def ringing(previous, current):
     before = {c.path for c in previous or [] if c.state in RINGING}
     now = {c.path for c in current if c.state in RINGING}
     return [c for c in current if c.path in now - before], sorted(before - now)
+
+
+LIVE = ("incoming", "waiting", "dialing", "alerting", "active", "held")
+
+
+def primary_call(calls):
+    """The call the big call view shows: a ringing one first, then the active one."""
+    live = [c for c in calls if c.state in LIVE]
+    for states in (RINGING, ("active", "dialing", "alerting"), ("held",)):
+        for call in live:
+            if call.state in states:
+                return call
+    return None
+
+
+def call_status(state, seconds):
+    if state == "active":
+        h, rest = divmod(int(seconds), 3600)
+        m, s = divmod(rest, 60)
+        return f"Active · {h}:{m:02d}:{s:02d}" if h else f"Active · {m:02d}:{s:02d}"
+    return {"dialing": "Calling…", "alerting": "Calling…", "incoming": "Incoming call",
+            "waiting": "Waiting", "held": "On hold"}.get(state, state.capitalize())

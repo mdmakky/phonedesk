@@ -1,12 +1,13 @@
 import subprocess
 import threading
+import time
 
 from gi.repository import GLib
 
 from ..engine import audio, phonebook
 from ..engine.bus import Bus, EngineError
 from ..engine.calls import NO_PHONE
-from .state import call_ended, ringing
+from .state import call_ended, call_status, primary_call, ringing
 from .widgets import Adw, Gtk, button, clear, row
 
 KEYS = (("1", ""), ("2", "ABC"), ("3", "DEF"), ("4", "GHI"), ("5", "JKL"), ("6", "MNO"),
@@ -19,6 +20,7 @@ class CallsPage(Gtk.Box):
         super().__init__()
         self.calls, self.guard, self.on_incoming = calls, guard, on_incoming
         self.shown = None
+        self.syncing = False
         self.contacts, self.loading, self.stale = [], False, False
         self.on_contacts, self.fetched = on_contacts, False
         self.on_ring = on_ring
@@ -61,6 +63,34 @@ class CallsPage(Gtk.Box):
                                input_purpose=Gtk.InputPurpose.PHONE)
         self.entry.update_property([Gtk.AccessibleProperty.LABEL], ["Phone number"])
         self.entry.connect("activate", lambda _e: self._dial())
+        pad = self._keypad()
+        self.call = Gtk.Button(icon_name="call-start-symbolic", halign=Gtk.Align.CENTER)
+        self.call.update_property([Gtk.AccessibleProperty.LABEL], ["Call"])
+        self.call.add_css_class("call")
+        self.call.connect("clicked", lambda _b: self._dial())
+        self.pad = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, vexpand=True,
+                           valign=Gtk.Align.CENTER)
+        for w in (self.entry, pad, self.call):
+            self.pad.append(w)
+        face = Gtk.Image(icon_name="avatar-default-symbolic", pixel_size=24, halign=Gtk.Align.CENTER)
+        face.add_css_class("face")
+        self.pad.prepend(face)
+        idle = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        for w in (self.search, self.results, self.pad):
+            idle.append(w)
+        self.right_stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE,
+                                     transition_duration=200, vexpand=True)
+        self.right_stack.add_named(idle, "idle")
+        self.right_stack.add_named(self._call_view(), "call")
+        right.append(self.right_stack)
+        self.started_at = {}  # call path -> when it became active, for the timer
+        GLib.timeout_add_seconds(1, self._tick)
+
+        self.append(left)
+        self.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
+        self.append(right)
+
+    def _keypad(self):
         pad = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True)
         for i, (digit, letters) in enumerate(KEYS):
             face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=4, margin_bottom=4)
@@ -73,28 +103,114 @@ class CallsPage(Gtk.Box):
             key.update_property([Gtk.AccessibleProperty.LABEL], [digit])
             key.connect("clicked", lambda _b, d=digit: self._key(d))
             pad.attach(key, i % 3, i // 3, 1, 1)
-        self.call = Gtk.Button(icon_name="call-start-symbolic", halign=Gtk.Align.CENTER)
-        self.call.update_property([Gtk.AccessibleProperty.LABEL], ["Call"])
-        self.call.add_css_class("call")
-        self.call.connect("clicked", lambda _b: self._dial())
-        self.pad = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18, vexpand=True,
-                           valign=Gtk.Align.CENTER)
-        for w in (self.entry, pad, self.call):
-            self.pad.append(w)
-        face = Gtk.Image(icon_name="avatar-default-symbolic", pixel_size=24, halign=Gtk.Align.CENTER)
-        face.add_css_class("face")
-        self.pad.prepend(face)
-        for w in (self.search, self.results, self.pad):
-            right.append(w)
+        return pad
 
-        self.append(left)
-        self.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL))
-        self.append(right)
+    def _control(self, icon, text, on_click, toggle=False, css=None):
+        """A round 44 px button with its name under it, as in the reference call view."""
+        b = (Gtk.ToggleButton if toggle else Gtk.Button)(icon_name=icon, halign=Gtk.Align.CENTER)
+        b.add_css_class("call-control")
+        if css:
+            b.add_css_class(css)
+        b.update_property([Gtk.AccessibleProperty.LABEL], [text])
+        b.connect("toggled" if toggle else "clicked", lambda _b: on_click())
+        caption = Gtk.Label(label=text)
+        caption.add_css_class("caption")
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.append(b)
+        box.append(caption)
+        box.button, box.caption = b, caption
+        return box
+
+    def _call_view(self):
+        self.call_face = Adw.Avatar(size=80, show_initials=True, halign=Gtk.Align.CENTER, margin_top=12)
+        self.call_name = Gtk.Label(ellipsize=3, max_width_chars=24)
+        self.call_name.add_css_class("call-name")
+        self.call_state = Gtk.Label(margin_top=8, margin_bottom=12)
+        self.call_state.add_css_class("dim")
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        card.add_css_class("call-card")
+        for w in (self.call_face, self.call_name, self.call_state):
+            card.append(w)
+
+        self.ctl_mute = self._control("audio-input-microphone-symbolic", "Mute", self._mute_clicked, toggle=True)
+        self.ctl_keys = self._control("input-dialpad-symbolic", "Keypad", self._keys_clicked, toggle=True)
+        self.ctl_hold = self._control("media-playback-pause-symbolic", "Hold",
+                                      lambda: self.syncing or self.guard(self.calls.hold), toggle=True)
+        self.ctl_answer = self._control("call-start-symbolic", "Answer", lambda: self._act(self.calls.answer), css="answer")
+        self.ctl_end = self._control("call-stop-symbolic", "End", lambda: self._act(self.calls.hangup), css="end")
+        controls = Gtk.Box(spacing=8, homogeneous=True, margin_top=12, margin_bottom=4)
+        for c in (self.ctl_mute, self.ctl_keys, self.ctl_hold, self.ctl_answer, self.ctl_end):
+            controls.append(c)
+
+        self.tones = Gtk.Label(xalign=0.5)
+        self.tones.add_css_class("tones")
+        keys = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=20, margin_top=16)
+        keys.append(self.tones)
+        keys.append(self._keypad())
+        self.keys_revealer = Gtk.Revealer(child=keys, transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,
+                                          transition_duration=200)
+        view = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, valign=Gtk.Align.START)
+        for w in (card, controls, self.keys_revealer):
+            view.append(w)
+        self.primary = None
+        return view
+
+    def _act(self, method):
+        if self.primary:
+            self.guard(method, self.primary.path)
+
+    def _mute_clicked(self):
+        if self.syncing:
+            return
+        self._mute()
+
+    def _keys_clicked(self):
+        if not self.syncing:
+            self.keys_revealer.set_reveal_child(self.ctl_keys.button.get_active())
+
+    def _show_call(self, call):
+        self.syncing = True  # setting toggle states must not fire their actions
+        name_of = phonebook.name_lookup(self.contacts) if self.contacts else (lambda n: n)
+        title = name_of(call.number) if call.number else "Unknown"
+        self.call_name.set_label(title)
+        self.call_face.set_text(title)
+        ringing_now = call.state in ("incoming", "waiting")
+        for ctl in (self.ctl_mute, self.ctl_keys, self.ctl_hold):
+            ctl.set_visible(not ringing_now)
+        self.ctl_answer.set_visible(ringing_now)
+        self.ctl_end.caption.set_label("Decline" if ringing_now else "End")
+        try:
+            muted = audio.mic_muted()
+        except (OSError, subprocess.SubprocessError):
+            muted = False
+        self.ctl_mute.button.set_active(muted)
+        self.ctl_mute.button.set_icon_name("microphone-sensitivity-muted-symbolic" if muted
+                                           else "audio-input-microphone-symbolic")
+        held = call.state == "held"
+        self.ctl_hold.button.set_active(held)
+        self.ctl_hold.caption.set_label("Resume" if held else "Hold")
+        self.syncing = False
+        self._update_status()
+
+    def _update_status(self):
+        call = self.primary
+        if call is None:
+            return
+        if call.state == "active":
+            self.started_at.setdefault(call.path, time.monotonic())
+        seconds = time.monotonic() - self.started_at.get(call.path, time.monotonic())
+        self.call_state.set_label(call_status(call.state, seconds))
+
+    def _tick(self):
+        if self.primary and self.primary.state == "active":
+            self._update_status()
+        return True
 
     def _key(self, digit):
         # during a call the keypad sends tones, like a phone's in-call keypad
         if any(c.state == "active" for c in self.shown or []):
             self.guard(self.calls.send_tones, digit)
+            self.tones.set_label((self.tones.get_label() + digit)[-24:])
         else:
             self.entry.set_text(self.entry.get_text() + digit)
 
@@ -243,27 +359,26 @@ class CallsPage(Gtk.Box):
             self.on_incoming()
         self.on_ring(started, stopped)
         self.shown = current
+        self.primary = primary_call(current)
+        if self.primary is None:
+            self.right_stack.set_visible_child_name("idle")
+            self.keys_revealer.set_reveal_child(False)
+            self.tones.set_label("")
+            self.started_at = {}
+        else:
+            self._show_call(self.primary)
+            self.right_stack.set_visible_child_name("call")
+        # a second call (waiting or held) stays in a small row above the history
+        others = [c for c in current if c is not self.primary]
         self.listbox.remove_all()
-        self.listbox.set_visible(bool(current))
-        for c in current:
-            r = row(c.number, c.state.capitalize())
-            if c.state in ("active", "held"):
-                try:
-                    muted = audio.mic_muted()
-                except (OSError, subprocess.SubprocessError):
-                    muted = False
-                mute = button("microphone-sensitivity-muted-symbolic" if muted else
-                              "audio-input-microphone-symbolic", "Unmute" if muted else "Mute", self._mute)
-                if muted:
-                    mute.add_css_class("on")
-                r.add_suffix(mute)
-                r.add_suffix(button("media-playback-start-symbolic" if c.state == "held" else
-                                    "media-playback-pause-symbolic",
-                                    "Resume" if c.state == "held" else "Hold",
-                                    lambda: self.guard(self.calls.hold)))
+        self.listbox.set_visible(bool(others))
+        for c in others:
+            r = row(c.number, call_status(c.state, 0))
             if c.state in ("incoming", "waiting"):
-                r.add_suffix(button("call-start-symbolic", "Answer",
-                                    lambda p=c.path: self.guard(self.calls.answer, p)))
+                r.add_suffix(button("call-start-symbolic", "Answer and hold the current call",
+                                    lambda: self.guard(self.calls.hold)))
+            elif c.state == "held":
+                r.add_suffix(button("media-playlist-repeat-symbolic", "Swap calls", lambda: self.guard(self.calls.swap)))
             r.add_suffix(button("call-stop-symbolic", "Hang up",
                                 lambda p=c.path: self.guard(self.calls.hangup, p)))
             self.listbox.append(r)

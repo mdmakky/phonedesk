@@ -66,3 +66,32 @@ class RedrawTest(unittest.TestCase):
         self.assertFalse(page.thread_dirty)
         page._add(Message(1, 11, "y", ("1",), 100, True, True))
         self.assertTrue(page.thread_dirty)
+
+
+@unittest.skipUnless(HAS_DISPLAY, "needs a display")
+class CallViewWidgetTest(unittest.TestCase):
+    def test_showing_a_call_presses_nothing(self):
+        from realink.engine.calls import Call
+        from realink.ui.calls_page import CallsPage
+
+        class Calls:
+            def __init__(self): self.done = []
+            def available(self): return True
+            def list(self): return self.now
+            def hold(self): self.done.append("hold")
+            def answer(self, p): self.done.append("answer")
+            def hangup(self, p): self.done.append("hangup")
+            def address(self): return None
+        calls = Calls()
+        page = CallsPage(calls, lambda f, *a: f(*a), lambda: None)
+        page.fetched = True
+        for state in ("active", "held", "active", "incoming"):
+            calls.now = [Call("/c1", "123", state)]
+            page.refresh()
+        self.assertEqual(calls.done, [])
+        self.assertEqual(page.right_stack.get_visible_child_name(), "call")
+        page.ctl_end.button.emit("clicked")
+        self.assertEqual(calls.done, ["hangup"])
+        calls.now = []
+        page.refresh()
+        self.assertEqual(page.right_stack.get_visible_child_name(), "idle")
