@@ -16,7 +16,7 @@
 | either | `file.end` | `id` |
 | either | `clipboard` | `text` (≤ 1 MiB) |
 
-Received files go to the receiver's Downloads folder. Names are reduced to a plain file name; an existing file is never overwritten (`name (1).ext`). A transfer whose bytes do not match `size` is deleted. Originals over 12 MiB are refused for viewing on the PC (`error`).
+Received files go to the receiver's Downloads folder. Names are reduced to a plain file name; an existing file is never overwritten (`name (1).ext`). A transfer whose bytes do not match `size` is deleted. Originals over 11 MiB are refused (their base64 would not fit a 16 MiB frame) for viewing on the PC (`error`).
 
 Phone to PC: the phone's Share menu gets "REA Link": files are sent, plain text goes to the PC clipboard.
 

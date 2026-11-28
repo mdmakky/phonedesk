@@ -187,6 +187,9 @@ class MainActivity : ComponentActivity() {
                 PhoneData.granted(context)) {
                 phoneData.launch(PhoneData.PERMISSIONS)
             }
+            Permission("Photos", "Show your recent photos on the PC", PhoneFiles.photosAllowed(context)) {
+                phoneData.launch(arrayOf(PhoneFiles.PHOTO_PERMISSION))
+            }
             Permission("Run in the background", "Stay connected when the screen is off", battery) {
                 @Suppress("BatteryLife")
                 startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))

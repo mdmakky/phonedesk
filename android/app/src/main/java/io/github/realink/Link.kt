@@ -44,6 +44,11 @@ object Bridge {
     fun send(message: JSONObject) = writer.execute {
         try { link?.send(message) } catch (e: Exception) {}
     }
+
+    /** Waits until written, so a large file is never queued whole in memory. Never call on the main thread. */
+    fun sendNow(message: JSONObject) {
+        writer.submit { link?.send(message) }.get()
+    }
 }
 
 fun msg(type: String, vararg fields: Pair<String, Any?>) =

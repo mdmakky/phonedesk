@@ -38,6 +38,7 @@ class LinkService : Service() {
     private val pinger = Executors.newSingleThreadScheduledExecutor()
     private lateinit var store: Store
     private lateinit var data: PhoneData
+    private lateinit var files: PhoneFiles
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -58,6 +59,7 @@ class LinkService : Service() {
         super.onCreate()
         store = Store(this)
         data = PhoneData(this)
+        files = PhoneFiles(this)
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(CHANNEL, "Connection to your PC", NotificationManager.IMPORTANCE_LOW))
         registerReceiver(batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -156,6 +158,13 @@ class LinkService : Service() {
                         opened.send(data.send(list, message.optString("text")))
                     }
                     "phonebook.request" -> opened.send(data.phonebook())
+                    "photos.request" -> opened.send(files.photos(message.optInt("count", 100)))
+                    "photo.thumb.request" -> opened.send(files.thumb(message.optLong("id")))
+                    "photo.full.request" -> opened.send(files.full(message.optLong("id")))
+                    "file.begin" -> files.fileBegin(message.optString("id"), message.optString("name"), message.optLong("size", -1))
+                    "file.chunk" -> files.fileChunk(message.optString("id"), message.optString("data"))
+                    "file.end" -> files.fileEnd(message.optString("id"))
+                    "clipboard" -> files.clipboard(message.optString("text").take(1024 * 1024))
                 }
             }
             return true
