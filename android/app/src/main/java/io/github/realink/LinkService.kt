@@ -111,6 +111,7 @@ class LinkService : Service() {
             if (host != null) {
                 try {
                     val opened = Link(openPinned(host, port, fingerprint))
+                    Bridge.pc = host to port
                     if (session(opened)) {
                         store.saveHost(host, port)
                         wait = 2L
@@ -173,6 +174,12 @@ class LinkService : Service() {
                     "dnd.set" -> status.setDnd(message.optBoolean("on"))
                     "ringer.set" -> message.optInt("mode", -1).takeIf { it in 0..2 }?.let(status::setRinger)
                     "media.action" -> status.media(message.optString("action"))
+                    "mirror.start" -> MirrorService.ask(this, message.optInt("max", 1280), message.optInt("fps", 30))
+                    "mirror.stop" -> MirrorService.stop(this)
+                    "input.tap", "input.long", "input.swipe", "input.key", "input.text" ->
+                        RealinkAccessibility.instance?.handle(message)
+                    "apps.request" -> opened.send(Apps.list(this))
+                    "app.open" -> Apps.open(this, message.optString("package"))
                 }
             }
             return true

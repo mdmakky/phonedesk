@@ -1,0 +1,23 @@
+package io.github.realink
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class MirrorTest {
+    @Test fun headerMatchesThePcReader() {
+        val h = Mirror.header(5, 42, Mirror.CONFIG)
+        assertArrayEquals(byteArrayOf(0, 0, 0, 14, 0, 0, 0, 0, 0, 0, 0, 42, 1), h)
+    }
+
+    @Test fun scaledKeepsShapeAndEncoderAlignment() {
+        assertEquals(576 to 1280, Mirror.scaled(1080, 2400, 1280))
+        assertEquals(720 to 1600, Mirror.scaled(720, 1600, 1920))
+    }
+
+    @Test fun pixelClampsToTheScreen() {
+        assertEquals(0f, Mirror.pixel(-1.0, 1080))
+        assertEquals(1079f, Mirror.pixel(1.0, 1080))
+        assertEquals(539.5f, Mirror.pixel(0.5, 1080))
+    }
+}

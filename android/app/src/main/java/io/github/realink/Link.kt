@@ -13,7 +13,7 @@ interface Sender {
 /** One open connection to the PC. Writes are thread-safe. */
 class Link(private val socket: SSLSocket) : Sender {
     private val input: InputStream = socket.inputStream
-    private val output: OutputStream = socket.outputStream
+    val output: OutputStream = socket.outputStream  // the video link writes raw packets here
     private val reader = Frames.Reader()
     private val pending = ArrayDeque<JSONObject>()
 
@@ -38,6 +38,7 @@ class Link(private val socket: SSLSocket) : Sender {
 /** The live link, shared by the service and the notification listener. */
 object Bridge {
     @Volatile var link: Sender? = null
+    @Volatile var pc: Pair<String, Int>? = null  // where the live link goes; the video link opens beside it
     // Android calls listeners on the main thread, where network writes throw; one writer keeps order
     private val writer = java.util.concurrent.Executors.newSingleThreadExecutor()
 
