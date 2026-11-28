@@ -19,6 +19,7 @@ from ..engine.features import Features
 from ..engine.messages import Messages, is_new_sms
 from ..engine.notifications import Notifications
 from .apps_page import AppsPage
+from .mirror_window import MirrorWindow
 from . import pair_page
 from .calls_page import CallsPage
 from .messages_page import MessagesPage
@@ -322,20 +323,38 @@ class App(Adw.Application):
         self.send_notification(f"sms-{message.thread}", note)
 
     def _mirror(self):
-        if self.apps.serial:
+        if self.companion and self.companion.active():
+            if self.mirror_window is None:
+                self.mirror_window = MirrorWindow(self.window, self.companion, self.companion.active()["name"],
+                                                  self._mirror_closed)
+                self.mirror_window.open()
+            else:
+                self.mirror_window.present()
+        elif self.apps.serial:
             self.apps.open_app(None)
         else:
             self.tabs["Apps"].set_active(True)  # shows how to connect
 
+    def _mirror_closed(self):
+        self.mirror_window = None
+
+    def _video(self, _phone, item):
+        """Video thread. Packets with no window open are dropped."""
+        window = self.mirror_window
+        if window is not None:
+            window.feed(item)
+
     def _start_link(self):
         """The connection to our own phone app. KDE Connect keeps working beside it."""
         self.companion, self.link, self.withdraw, self.pair_dialog = None, None, None, None
+        self.mirror_window = None
         folder = Path(GLib.get_user_data_dir()) / "realink"
         try:
             self.identity = ensure_identity(folder)
             self.pairing = Pairing(folder / "phones.json")
             self.link = LinkServer(self.identity, self.pairing,
-                                   lambda kind, data: GLib.idle_add(self._link_event, kind, data))
+                                   lambda kind, data: GLib.idle_add(self._link_event, kind, data),
+                                   on_video=self._video)
             self.link.start()
         except (OSError, subprocess.SubprocessError) as e:
             self.link = None
@@ -346,6 +365,7 @@ class App(Adw.Application):
         self.companion.sms_callbacks.append(self._sms)  # desktop alerts for new SMS
         self.companion.on_file(lambda path: self.toast(f"Received {path.name} in Downloads"))
         self.companion.on_clipboard(self._phone_clipboard)
+        self.companion.on_mirror_stopped(lambda reason: self.mirror_window and self.mirror_window.ended(reason))
         if self.calls:
             self.calls.bluetooth_book = not self.pairing.phones()
         self.side.companion = self.companion
