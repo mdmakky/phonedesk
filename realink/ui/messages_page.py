@@ -2,7 +2,7 @@ from datetime import datetime
 
 from gi.repository import Gdk, Gio, GLib
 
-from .widgets import Adw, Gtk, button, clear, dated, row
+from .widgets import Adw, Gtk, button
 
 
 def stamp(milliseconds):
@@ -16,11 +16,10 @@ class MessagesPage(Gtk.Box):
         self.guard, self.on_unread, self.on_call = guard, on_unread, on_call
         self.attached = []
         self.messages, self.device_id, self.current = None, None, None
-        self.latest, self.threads = {}, {}  # thread -> newest Message, thread -> {uid: Message}
+        self.latest, self.threads, self.changed = {}, {}, set()  # thread -> newest Message, thread -> {uid: Message}, threads to redraw
         self.name_of = lambda number: number
         self.pending, self.watched = False, set()
         self.thread_dirty = True
-        self.drawing = 0
         self.wanted = set()  # attachment names to open when they arrive
 
         left = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, width_request=360,
@@ -37,8 +36,15 @@ class MessagesPage(Gtk.Box):
         header.append(new)
         self.search = Gtk.SearchEntry(placeholder_text="Search messages")
         self.search.connect("search-changed", lambda _e: self._render_list())
-        self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START)
-        self.listbox.connect("row-activated", lambda _l, r: self.open(r.thread))
+        # a virtual list: only the rows on screen exist, so hundreds of conversations open at once
+        self.threads_shown = Gtk.StringList()
+        factory = Gtk.SignalListItemFactory()
+        factory.connect("setup", lambda _f, item: item.set_child(Gtk.Box()))
+        factory.connect("bind", self._bind_row)
+        self.listbox = Gtk.ListView(model=Gtk.NoSelection(model=self.threads_shown), factory=factory,
+                                    single_click_activate=True)
+        self.listbox.add_css_class("conversations")
+        self.listbox.connect("activate", lambda _l, position: self.open(int(self.threads_shown.get_string(position))))
         scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, child=self.listbox)
         for w in (header, self.search, scroll):
             left.append(w)
@@ -84,7 +90,7 @@ class MessagesPage(Gtk.Box):
         if device_id == self.device_id:
             return
         self.device_id, self.messages = device_id, engine
-        self.latest, self.threads = {}, {}
+        self.latest, self.threads, self.changed = {}, {}, set()
         if device_id not in self.watched:
             self.watched.add(device_id)
             self.messages.on_message(lambda m, d=device_id: d == self.device_id and self._add(m))
@@ -116,6 +122,7 @@ class MessagesPage(Gtk.Box):
         newest = self.latest.get(message.thread)
         if newest is None or message.date >= newest.date:
             self.latest[message.thread] = message
+            self.changed.add(message.thread)
         self._queue()
 
     def _queue(self):
@@ -137,33 +144,43 @@ class MessagesPage(Gtk.Box):
     def _render_list(self):
         self.on_unread(sum(m.incoming and not m.read for m in self.latest.values()))
         query = self.search.get_text().strip().lower()
-        clear(self.listbox)
         shown = [m for m in sorted(self.latest.values(), key=lambda m: m.date, reverse=True)
                  if not query or query in self._title(m).lower() or query in m.body.lower()]
-        self.drawing += 1
-        self._draw_rows(shown, self.drawing)
+        order = [str(m.thread) for m in shown]
+        now = [self.threads_shown.get_string(i) for i in range(self.threads_shown.get_n_items())]
+        changed, self.changed = self.changed, set()
+        if order != now:
+            self.threads_shown.splice(0, len(now), order)  # new order: rebuild
+            return
+        for position, thread in enumerate(order):  # same order: redraw only the rows whose text changed
+            if int(thread) in changed:
+                self.threads_shown.splice(position, 1, [thread])
 
-    def _draw_rows(self, messages, generation, chunk=25):
-        """A screenful now, the rest while the window stays responsive."""
-        if generation != self.drawing:
-            return False  # a newer list replaced this one
-        for message in messages[:chunk]:
-            title = self._title(message)
-            preview = " ".join(message.body.split()) or "Attachment"
-            r = row(title, preview)
-            r.set_title_lines(1)
-            r.set_subtitle_lines(1)
-            r.add_prefix(Adw.Avatar(size=32, text=title, show_initials=True))
-            r.set_activatable(True)
-            r.thread = message.thread
-            if message.incoming and not message.read:
-                r.add_css_class("unread")
-            if message.thread == self.current:
-                r.add_css_class("current")
-            self.listbox.append(dated(r, stamp(message.date)))
-        if messages[chunk:]:
-            GLib.idle_add(self._draw_rows, messages[chunk:], generation, chunk)
-        return False
+    def _bind_row(self, _factory, item):
+        holder = item.get_child()
+        while child := holder.get_first_child():
+            holder.remove(child)
+        message = self.latest.get(int(item.get_item().get_string()))
+        if message is None:
+            return
+        title = self._title(message)
+        # phone-supplied text: plain labels, never markup
+        name = Gtk.Label(label=title, xalign=0, ellipsize=3, use_markup=False)
+        name.add_css_class("conversation-name")
+        preview = Gtk.Label(label=" ".join(message.body.split()) or "Attachment", xalign=0, ellipsize=3,
+                            use_markup=False)
+        preview.add_css_class("dim")
+        words = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, hexpand=True, valign=Gtk.Align.CENTER)
+        words.append(name)
+        words.append(preview)
+        when = Gtk.Label(label=stamp(message.date), valign=Gtk.Align.START)
+        when.add_css_class("dim")
+        line = Gtk.Box(spacing=12, margin_top=8, margin_bottom=8, margin_start=8, margin_end=8, hexpand=True)
+        for w in (Adw.Avatar(size=32, text=title, show_initials=True), words, when):
+            line.append(w)
+        (holder.add_css_class if message.incoming and not message.read else holder.remove_css_class)("unread")
+        (holder.add_css_class if message.thread == self.current else holder.remove_css_class)("current")
+        holder.append(line)
 
     def open(self, thread):
         """Show a conversation, or the new-message form when thread is None."""
