@@ -19,6 +19,9 @@ object Steps {
             "Turn on PhoneDesk under Installed apps. If it is grey: Settings › Apps › PhoneDesk › ⋮ › Allow restricted settings."),
         Step("usage", "Recent apps on your PC", "Recent apps",
             "The Apps tab on the PC lists the apps you used last."),
+        Step("files", "Browse phone files from your PC", "Files",
+            "The Files tab on the PC opens, saves and adds files on this phone.",
+            "Turn on All files access for PhoneDesk."),
         Step("battery", "Stay connected in the background", "Background",
             "Android stops apps it thinks are idle; this keeps the link alive."),
     )

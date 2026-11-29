@@ -474,3 +474,60 @@ class TwoPhonesTest(unittest.TestCase):
         self.assertEqual(server.sent[-1][0], "p2")
         c.handle("offline", {"id": "p2"})
         self.assertEqual(c.active()["id"], "p1")
+
+
+class PhoneFilesTest(unittest.TestCase):
+    def setUp(self):
+        self.server = FakeServer()
+        self.server.up.add("p1")
+        self.c = Companion(self.server)
+        self.c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        self.dir = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def reply_later(self, *messages):
+        import threading
+
+        def go():
+            for m in messages:
+                self.c.handle("message", {"phone": "p1", **m})
+        threading.Timer(0.05, go).start()
+
+    def test_list_folder_and_errors(self):
+        self.reply_later({"type": "files", "path": "DCIM", "items": [
+            {"name": "Camera", "dir": True, "size": 0, "mtime": 5},
+            {"name": "a.jpg", "dir": False, "size": 10, "mtime": 6},
+            {"name": "../x", "dir": False, "size": 1, "mtime": 1}, {"bad": 1}]})
+        items = self.c.files("DCIM", timeout=2)
+        self.assertEqual([(i["name"], i["dir"]) for i in items], [("Camera", True), ("a.jpg", False)])
+        self.reply_later({"type": "files", "path": "", "items": [], "error": "access"})
+        from realink.engine.bus import EngineError
+        with self.assertRaises(EngineError):
+            self.c.files("", timeout=2)
+        self.assertEqual(self.server.sent[0][1], {"type": "files.list", "path": "DCIM"})
+
+    def test_fetch_a_file_into_a_folder(self):
+        import base64
+        sent = len(self.server.sent)
+
+        def answer():
+            request = self.server.sent[sent][1]
+            self.c.handle("message", {"phone": "p1", "type": "file.begin", "id": "t1", "name": "a.txt", "size": 2,
+                                      "for": request["id"]})
+            self.c.handle("message", {"phone": "p1", "type": "file.chunk", "id": "t1",
+                                      "data": base64.b64encode(b"hi").decode()})
+            self.c.handle("message", {"phone": "p1", "type": "file.end", "id": "t1"})
+        import threading
+        threading.Timer(0.05, answer).start()
+        path = self.c.fetch_file("Documents/a.txt", Path(self.dir.name), timeout=2)
+        self.assertEqual(Path(path).read_bytes(), b"hi")
+        self.assertEqual(self.server.sent[sent][1]["path"], "Documents/a.txt")
+
+    def test_upload_goes_into_the_folder(self):
+        from realink.engine.phone import send_files
+        f = Path(self.dir.name, "n.txt")
+        f.write_bytes(b"x")
+        send_files(self.c, [f], folder="Download")
+        self.assertEqual(self.server.sent[0][1]["dir"], "Download")

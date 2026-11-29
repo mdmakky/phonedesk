@@ -170,7 +170,13 @@ class LinkService : Service() {
                     "photos.request" -> opened.send(files.photos(message.optInt("count", 100)))
                     "photo.thumb.request" -> opened.send(files.thumb(message.optLong("id")))
                     "photo.full.request" -> opened.send(files.full(message.optLong("id")))
-                    "file.begin" -> files.fileBegin(message.optString("id"), message.optString("name"), message.optLong("size", -1))
+                    "file.begin" -> files.fileBegin(message.optString("id"), message.optString("name"),
+                        message.optLong("size", -1), message.optString("dir"))
+                    "files.list" -> opened.send(files.listFolder(message.optString("path")))
+                    "files.get" -> message.optString("path").let { path ->
+                        val forId = message.optString("id")
+                        kotlin.concurrent.thread { quietly { files.sendFile(path, forId) } }
+                    }
                     "file.chunk" -> files.fileChunk(message.optString("id"), message.optString("data"))
                     "file.end" -> files.fileEnd(message.optString("id"))
                     "clipboard" -> files.clipboard(message.optString("text").take(1024 * 1024))

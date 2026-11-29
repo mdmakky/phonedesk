@@ -157,6 +157,7 @@ class MainActivity : ComponentActivity() {
         "dnd" -> startActivity(Intent(Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS))
         "control" -> startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         "usage" -> startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+        "files" -> startActivity(Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:$packageName")))
         "battery" -> @Suppress("BatteryLife") startActivity(
             Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         else -> Unit
@@ -171,6 +172,7 @@ class MainActivity : ComponentActivity() {
         "dnd" to PhoneStatus.dndAllowed(this),
         "control" to RealinkAccessibility.granted(this),
         "usage" to Apps.usageAllowed(this),
+        "files" to android.os.Environment.isExternalStorageManager(),
         "battery" to getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName),
     )
 

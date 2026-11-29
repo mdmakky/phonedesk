@@ -33,6 +33,7 @@ class Companion:
         self.mirror_callbacks, self.note_callbacks, self.shot_callbacks = [], [], []
         self.art_cache = ART_CACHE
         self.url_callbacks, self.preferred = [], None
+        self.fetches, self.transfers = {}, {}  # fetch id -> Incoming; transfer id -> fetch id
 
     def on_change(self, callback):
         self.callbacks.append(callback)
@@ -98,6 +99,20 @@ class Companion:
                 if waiter:
                     waiter[1] = data
                     waiter[0].set()
+            elif kind == "files":
+                waiter = self.waiters.get(("files", data.get("path")))
+                if waiter:
+                    waiter[1] = data
+                    waiter[0].set()
+                return
+            elif kind == "files.error":
+                waiter = self.waiters.get(("file.got", data.get("for")))
+                if waiter:
+                    waiter[1] = {"error": str(data.get("error") or "failed")}
+                    waiter[0].set()
+                return
+            elif kind in ("file.begin", "file.chunk", "file.end") and self._fetched(kind, data):
+                return
             elif kind in ("file.begin", "file.chunk", "file.end"):
                 self._file(kind, data)
                 return
@@ -313,6 +328,56 @@ class Companion:
         if not isinstance(level, int) or level < 0:
             raise ValueError(level)
         self.send({"type": "volume.set", "level": level})
+
+    def _fetched(self, kind, data):
+        """A file the Files tab asked for: goes to its folder, not Downloads. True when handled."""
+        if kind == "file.begin" and data.get("for") in self.fetches:
+            self.transfers[data.get("id")] = data["for"]
+        fetch_id = self.transfers.get(data.get("id"))
+        if fetch_id is None:
+            return False
+        incoming = self.fetches[fetch_id]
+        if kind == "file.begin":
+            incoming.begin(data.get("id"), data.get("name"), data.get("size"))
+        elif kind == "file.chunk":
+            incoming.chunk(data.get("id"), data.get("data"))
+        else:
+            self.transfers.pop(data.get("id"), None)
+            path = incoming.end(data.get("id"))
+            waiter = self.waiters.get(("file.got", fetch_id))
+            if waiter:
+                waiter[1] = {"path": str(path)} if path else {"error": "the file did not arrive whole"}
+                waiter[0].set()
+        return True
+
+    def files(self, path, timeout=20):
+        """Entries of a folder on the phone: [{name, dir, size, mtime}]. Blocks: call it off the UI thread."""
+        reply = self.ask({"type": "files.list", "path": path}, "files", path, timeout)
+        error = reply.get("error")
+        if error == "access":
+            raise EngineError("Allow All files access for PhoneDesk on the phone")
+        if error:
+            raise EngineError("That folder is not on the phone any more")
+        out = []
+        for item in reply.get("items") or []:
+            name = item.get("name") if isinstance(item, dict) else None
+            if not isinstance(name, str) or not name or "/" in name or name in (".", ".."):
+                continue
+            number = lambda key: item.get(key) if isinstance(item.get(key), int) and not isinstance(item.get(key), bool) else 0
+            out.append({"name": name, "dir": item.get("dir") is True, "size": number("size"), "mtime": number("mtime")})
+        return out
+
+    def fetch_file(self, path, folder, timeout=300):
+        """Copy one phone file into folder and return its local path. Blocks: call it off the UI thread."""
+        fetch_id = new_id()
+        self.fetches[fetch_id] = Incoming(folder)
+        try:
+            reply = self.ask({"type": "files.get", "path": path, "id": fetch_id}, "file.got", fetch_id, timeout)
+        finally:
+            self.fetches.pop(fetch_id, None)
+        if reply.get("error"):
+            raise EngineError(f"Could not get the file: {reply['error']}")
+        return reply["path"]
 
     def _file(self, kind, data):
         if self.incoming is None or self.incoming.folder != self.downloads:
@@ -553,12 +618,14 @@ class CompanionPhotos:
         return self._fetch("full", photo_id, timeout)
 
 
-def send_files(companion, paths):
-    """Blocks while sending: call it off the UI thread."""
+def send_files(companion, paths, folder=""):
+    """Blocks while sending: call it off the UI thread. folder: a phone folder from the Files tab,
+    or "" for the phone's Downloads."""
     for path in map(Path, paths):
         data = path.read_bytes()  # shortcut: whole file in memory, stream it if multi-GB files matter
         tid = new_id()
-        companion.send({"type": "file.begin", "id": tid, "name": path.name, "size": len(data)})
+        begin = {"type": "file.begin", "id": tid, "name": path.name, "size": len(data)}
+        companion.send({**begin, "dir": folder} if folder else begin)
         for message in chunks(data, tid, CHUNK):
             companion.send(message)
         companion.send({"type": "file.end", "id": tid})
