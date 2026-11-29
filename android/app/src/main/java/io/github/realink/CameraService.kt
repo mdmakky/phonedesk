@@ -53,6 +53,7 @@ class CameraService : Service() {
     }
 
     @Volatile private var running = false
+    @Volatile private var why = "ended"  // sent to the PC so a stop can be explained without a cable
     private var told = false
     private var camera: CameraDevice? = null
     private var codec: MediaCodec? = null
@@ -110,8 +111,14 @@ class CameraService : Service() {
             val ready = CountDownLatch(1)
             manager.openCamera(id, object : CameraDevice.StateCallback() {
                 override fun onOpened(device: CameraDevice) { camera = device; ready.countDown() }
-                override fun onDisconnected(device: CameraDevice) { device.close(); running = false; ready.countDown() }
-                override fun onError(device: CameraDevice, error: Int) { device.close(); running = false; ready.countDown() }
+                override fun onDisconnected(device: CameraDevice) {
+                    why = "disconnected"  // Android gave the camera to another app or took it away
+                    device.close(); running = false; ready.countDown()
+                }
+                override fun onError(device: CameraDevice, error: Int) {
+                    why = "error $error"
+                    device.close(); running = false; ready.countDown()
+                }
             }, handler)
             if (!ready.await(10, TimeUnit.SECONDS)) return
             val device = camera ?: return
@@ -123,13 +130,14 @@ class CameraService : Service() {
                     }.build()
                     try { session.setRepeatingRequest(request, null, handler) } catch (e: Exception) { running = false }
                 }
-                override fun onConfigureFailed(session: CameraCaptureSession) { running = false }
+                override fun onConfigureFailed(session: CameraCaptureSession) { why = "configure failed"; running = false }
             }, handler)
             pumpVideo(encoder, opened) { running }
         } catch (e: SecurityException) {
             Bridge.send(msg("camera.stopped", "reason" to "permission"))
             told = true
         } catch (e: Exception) {
+            if (running) why = e.javaClass.simpleName
             android.util.Log.w("PhoneDesk", "camera ended: ${e.javaClass.simpleName}: ${e.message}")
         } finally {
             Handler(Looper.getMainLooper()).post { stopSelf() }
@@ -138,7 +146,7 @@ class CameraService : Service() {
 
     override fun onDestroy() {
         running = false
-        if (!told) Bridge.send(msg("camera.stopped", "reason" to "ended"))
+        if (!told) Bridge.send(msg("camera.stopped", "reason" to why))
         try { camera?.close() } catch (e: Exception) {}
         link?.close()
         try { codec?.stop() } catch (e: Exception) {}

@@ -1,3 +1,4 @@
+import logging
 import shutil
 import subprocess
 import threading
@@ -507,6 +508,11 @@ class App(Adw.Application):
         except OSError:
             pass  # the choice still holds for this session
 
+    def _camera_stopped(self, reason):
+        logging.getLogger("realink.ui").info("phone camera stopped: %s", reason[:60])
+        if self.camera:
+            self.camera.stopped(reason)
+
     def _camera_closed(self):
         self.camera = None
         self.side.set_camera(False)
@@ -535,7 +541,7 @@ class App(Adw.Application):
         self.companion.on_note(self._note_banner)
         self.companion.on_screenshot(self._screenshot)
         self.companion.on_url(self._open_link)
-        self.companion.on_camera_stopped(lambda reason: self.camera and self.camera.stopped(reason))
+        self.companion.on_camera_stopped(self._camera_stopped)
         self.side.on_camera = self._webcam
         self.companion.on_file(lambda path: self.toast(f"Received {path.name} in Downloads"))
         self.companion.on_clipboard(self._phone_clipboard)
