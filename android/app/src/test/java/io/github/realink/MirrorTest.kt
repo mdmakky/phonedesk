@@ -28,4 +28,11 @@ class MirrorTest {
         assertEquals(640 to 480, Mirror.cameraSize(listOf(640 to 480, 4032 to 3024), 1280))
         assertEquals(null, Mirror.cameraSize(listOf(4032 to 3024), 1280))
     }
+
+    @Test fun whileDroppingOnlyConfigAndKeyFramesGo() {
+        assertEquals(true, Mirror.keep(0, dropping = false))
+        assertEquals(false, Mirror.keep(0, dropping = true))
+        assertEquals(true, Mirror.keep(Mirror.KEY, dropping = true))
+        assertEquals(true, Mirror.keep(Mirror.CONFIG, dropping = true))
+    }
 }
