@@ -186,6 +186,7 @@ class SidePanel(Gtk.Box):
         controls.append(button("media-skip-backward-symbolic", "Previous", lambda: self.guard(self._media, "Previous")))
         self.play_pause = button("media-playback-start-symbolic", "Play or pause",
                                  lambda: self.guard(self._media, "PlayPause"))
+        self.play_pause.add_css_class("play")
         controls.append(self.play_pause)
         controls.append(button("media-skip-forward-symbolic", "Next", lambda: self.guard(self._media, "Next")))
         self.volume_icon = Gtk.Image(icon_name="audio-volume-medium-symbolic", margin_start=8)
@@ -217,8 +218,10 @@ class SidePanel(Gtk.Box):
         art = self.companion.art()
         if art != getattr(self, "art_path", None):
             self.art_path = art
-            self.art.set_from_file(art)
-            self.art.get_parent().set_visible(bool(art))
+            if art:
+                self.art.set_from_file(art)
+            else:
+                self.art.set_from_icon_name("audio-x-generic-symbolic")
         self.play_pause.set_icon_name("media-playback-pause-symbolic" if player["playing"]
                                       else "media-playback-start-symbolic")
         known = player["duration"] is not None and player["position"] is not None and player["duration"] > 0
