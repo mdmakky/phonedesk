@@ -59,3 +59,24 @@ Not recorded yet: SMS send, answer and hang up from the PC, call audio by ear, s
 | New notification arrives live | pass after moving sends off the main thread |
 | Dismiss and Clear all | pass |
 | Reply from the PC | not confirmed yet |
+
+## Release check, 2026-11-29 (S20, Android 13, PhoneDesk phone app over Wi-Fi)
+
+Driven from the PC: D-Bus app actions, AT-SPI clicks on the real window, `adb` for the phone side, PipeWire for the webcam.
+
+| Check | How | Result |
+|---|---|---|
+| Link comes up after restart | PC app restart, phone app open | pass, online in seconds |
+| Notification reaches PC | `adb shell cmd notification post` | pass, `notification.posted` |
+| Messages tab loads | AT-SPI click on the Messages tab | pass, `sms.conversations` |
+| Photos tab loads | app start, Photos tab | pass, list and cached thumbnails |
+| Apps tab loads | AT-SPI click, Refresh | pass, `apps` with icons |
+| Files tab | AT-SPI click | pass, `files` reply (All files access on) |
+| Screenshot banner Copy | `shot-copy` action, then `wl-paste --list-types` | pass, `image/png`, 0.18 s after the original is prefetched |
+| Webcam stays on | camera window, PipeWire frame every 20 s for 2 min | pass after fix: 1280x720 frames throughout |
+| Webcam is live | phone encoder stats | pass after fix: about 30 fps (was about 1 fps) |
+| Webcam in Firefox / Meet | owner, Firefox | pass after fix (fixed 30 fps format) |
+
+Found and fixed during this check: webcam died after seconds on Qualcomm (repeated frames), webcam about 1 fps on slow Wi-Fi (encoder blocked on network), webcam unusable in Firefox (0/1 frame rate), camera button did not restart a stopped camera, Copy from a banner too slow to paste, tab buttons had no accessible names.
+
+Not run here (need the owner): incoming and outgoing calls, sending an SMS, mirroring with clicks and typing, pairing a new phone.
