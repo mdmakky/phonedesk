@@ -385,7 +385,8 @@ class App(Adw.Application):
             except GLib.Error as e:
                 self.toast(f"Could not copy: {e.message}")
                 return
-            self._copy(Path(path).read_bytes(), "image/jpeg", Gdk.ContentProvider.new_for_value(texture),
+            # PNG: what most apps (browsers, editors, chat apps) take on paste; few accept JPEG
+            self._copy(texture.save_to_png_bytes().get_data(), "image/png", Gdk.ContentProvider.new_for_value(texture),
                        "Screenshot copied")
         self._with_photo(photo_id, done)
 
