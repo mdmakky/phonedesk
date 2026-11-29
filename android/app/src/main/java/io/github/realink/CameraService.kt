@@ -53,6 +53,7 @@ class CameraService : Service() {
     }
 
     @Volatile private var running = false
+    private var wifi: android.net.wifi.WifiManager.WifiLock? = null
     @Volatile private var why = "ended"  // sent to the PC so a stop can be explained without a cable
     private var told = false
     private var camera: CameraDevice? = null
@@ -75,6 +76,7 @@ class CameraService : Service() {
             .setContentTitle("Your PC is using this camera").setOngoing(true).setSilent(true)
             .addAction(0, "Stop", stop).build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA)
         running = true
+        wifi = lowLatencyWifi(this)
         val facing = intent.getStringExtra("facing") ?: "back"
         val max = intent.getIntExtra("max", 1280).coerceIn(320, 1920)
         val fps = intent.getIntExtra("fps", 30).coerceIn(10, 30)
@@ -96,7 +98,7 @@ class CameraService : Service() {
             val (width, height) = Mirror.cameraSize(map.getOutputSizes(MediaCodec::class.java).map { it.width to it.height }, max)
                 ?: (1280 to 720)
 
-            val opened = Link(openPinned(host, port, store.fingerprint ?: return))
+            val opened = Link(openPinned(host, port, store.fingerprint ?: return, sendBuffer = 64 * 1024))
             link = opened
             opened.send(msg("video.hello", "token" to store.token, "id" to store.phoneId,
                 "width" to width, "height" to height, "kind" to "camera"))
@@ -146,6 +148,7 @@ class CameraService : Service() {
 
     override fun onDestroy() {
         running = false
+        try { wifi?.release() } catch (e: Exception) {}
         if (!told) Bridge.send(msg("camera.stopped", "reason" to why))
         try { camera?.close() } catch (e: Exception) {}
         link?.close()

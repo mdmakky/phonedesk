@@ -78,6 +78,7 @@ class LinkServer:
 
     def _serve(self, raw):
         raw.settimeout(IDLE_TIMEOUT)
+        raw.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)  # taps and keys go at once
         phone = None
         try:
             conn = self.context.wrap_socket(raw, server_side=True)

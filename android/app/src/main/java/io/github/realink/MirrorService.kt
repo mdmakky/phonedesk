@@ -56,6 +56,7 @@ class MirrorService : Service() {
     }
 
     @Volatile private var running = false
+    private var wifi: android.net.wifi.WifiManager.WifiLock? = null
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
     private var codec: MediaCodec? = null
@@ -84,6 +85,7 @@ class MirrorService : Service() {
             override fun onStop() = stopSelf()  // the user ended it from the status bar
         }, Handler(Looper.getMainLooper()))
         running = true
+        wifi = lowLatencyWifi(this)
         val max = intent.getIntExtra("max", 1280).coerceIn(320, 2400)
         val fps = intent.getIntExtra("fps", 30).coerceIn(5, 60)
         Thread({ stream(projection, max, fps) }, "realink-mirror").start()
@@ -99,13 +101,13 @@ class MirrorService : Service() {
             getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(metrics)
             val (width, height) = Mirror.scaled(metrics.widthPixels, metrics.heightPixels, max)
 
-            val opened = Link(openPinned(host, port, store.fingerprint ?: return))
+            val opened = Link(openPinned(host, port, store.fingerprint ?: return, sendBuffer = 64 * 1024))
             link = opened
             opened.send(msg("video.hello", "token" to store.token, "id" to store.phoneId,
                 "width" to width, "height" to height))
             if (opened.receive().optString("type") != "video.ok") return
 
-            val encoder = h264Encoder(width, height, fps)
+            val encoder = h264Encoder(width, height, fps, bitrate = 3_000_000)
             codec = encoder
             val surface = encoder.createInputSurface()
             encoder.start()
@@ -123,6 +125,7 @@ class MirrorService : Service() {
 
     override fun onDestroy() {
         running = false
+        try { wifi?.release() } catch (e: Exception) {}
         if (!told) Bridge.send(msg("mirror.stopped", "reason" to "ended"))
         link?.close()
         try { display?.release() } catch (e: Exception) {}
@@ -201,6 +204,8 @@ fun h264Encoder(width: Int, height: Int, fps: Int, repeatStill: Boolean = true, 
         setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
         setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
         setInteger(MediaFormat.KEY_PRIORITY, 0)  // realtime
+        // a 60 Hz screen would be encoded at 60 fps: twice the data for no visible gain over Wi-Fi
+        setFloat("max-fps-to-encoder", fps.toFloat())
         setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)  // B frames hold frames back: latency
         setInteger(MediaFormat.KEY_FRAME_RATE, fps)
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
@@ -211,3 +216,11 @@ fun h264Encoder(width: Int, height: Int, fps: Int, repeatStill: Boolean = true, 
         configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
     }
 }
+
+/** Phone Wi-Fi naps between packets to save power, which turns into 100-300 ms of lag for live video.
+ *  Hold this while mirroring or streaming the camera; release when done. */
+fun lowLatencyWifi(context: android.content.Context): android.net.wifi.WifiManager.WifiLock? = try {
+    context.applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+        .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "PhoneDesk video")
+        .apply { setReferenceCounted(false); acquire() }
+} catch (e: Exception) { null }
