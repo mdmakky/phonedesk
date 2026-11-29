@@ -137,6 +137,8 @@ class App(Adw.Application):
         self.stack.add_named(self._with_header(setup), "setup")
         self.stack.add_named(self._main_view(), "main")
         self._start_link()
+        if self.link and self.pairing.phones():
+            self.stack.set_visible_child_name("main")  # a paired PC starts on the main view, no setup flash
         self.settings_page.on_pair = self._pair
         self.settings_page.on_use = self._use_phone
         self.toasts.set_child(self.stack)
