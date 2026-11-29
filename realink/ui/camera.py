@@ -15,9 +15,10 @@ LABEL = "PhoneDesk camera"
 DECODE = ("appsrc name=src is-live=true do-timestamp=true format=time "
           "caps=video/x-h264,stream-format=byte-stream,alignment=au ! h264parse ! decodebin ! videoconvert ! tee name=t "
           "t. ! queue leaky=downstream max-size-buffers=2 ! videoconvert ! gtk4paintablesink name=preview sync=false ")
-PIPEWIRE = "t. ! queue ! video/x-raw,format=I420 ! pipewiresink name=camera mode=provide client-name=PhoneDesk"
+# video apps (Firefox, Meet) refuse a camera whose format has no fixed frame rate; the decoder says 0/1
+PIPEWIRE = "t. ! queue ! videorate ! video/x-raw,format=I420,framerate=30/1 ! pipewiresink name=camera mode=provide client-name=PhoneDesk"
 # a v4l2loopback device every app sees as a plain webcam, made with card_label="PhoneDesk camera"
-LOOPBACK = "t. ! queue ! videoconvert ! video/x-raw,format=YUY2 ! v4l2sink device={device} sync=false"
+LOOPBACK = "t. ! queue ! videorate ! videoconvert ! video/x-raw,format=YUY2,framerate=30/1 ! v4l2sink device={device} sync=false"
 
 
 def loopback_device(sysfs=Path("/sys/class/video4linux")):
