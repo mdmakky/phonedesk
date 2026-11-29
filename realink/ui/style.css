@@ -26,7 +26,7 @@ window.rl.dark { background: linear-gradient(170deg, #232427, #1f1f20 60%, #2221
   background: alpha(white, .75); border: 1px solid alpha(black, .08); }
 .rl.dark button.quick { background: alpha(white, .07); border-color: alpha(white, .05); }
 .rl button.quick:hover { background: alpha(@accent_bg_color, .28); }
-.rl button.quick.on { background: @accent_bg_color; color: @accent_fg_color; }
+.rl button.quick.on { background: alpha(@accent_bg_color, .2); color: @accent_color; }
 
 .rl list { background: none; }
 .rl list > row { border-radius: 6px; margin-bottom: 2px; border: none; }
@@ -57,8 +57,9 @@ window.rl.dark { background: linear-gradient(170deg, #232427, #1f1f20 60%, #2221
 .rl button.call:disabled { background: alpha(currentColor, .12); color: alpha(currentColor, .45); }
 
 .rl gridview { background: none; }
-.rl gridview > child { padding: 6px; border-radius: 4px; }
-.rl gridview picture { border-radius: 4px; background: alpha(currentColor, .07); }
+.rl gridview > child { padding: 6px; border-radius: 12px; transition: background 150ms ease-out; }
+.rl gridview > child:hover { background: alpha(currentColor, .06); }
+.rl gridview picture { border-radius: 10px; background: alpha(currentColor, .07); }
 
 .rl .kind.missed { color: #c42b1c; }
 .rl.dark .kind.missed { color: #ff8a80; }
@@ -132,3 +133,19 @@ window.mirror .mirror-bar separator { background: rgba(255, 255, 255, .14); min-
 
 /* Phone camera window */
 .camera-preview { border-radius: 12px; background: #000; }
+
+/* Polish: quieter controls, actions on demand, one card language */
+.rl button.quick { border-radius: 10px; min-height: 36px; transition: background 150ms ease-out, color 150ms ease-out; }
+/* notification actions (pin, menu, dismiss) show on hover or keyboard focus; a pinned note keeps its pin */
+.rl .notes .note-card button.flat, .rl .notes .note-card menubutton { opacity: 0; transition: opacity 150ms ease-out; }
+.rl .notes .note-card:hover button.flat, .rl .notes .note-card:hover menubutton,
+.rl .notes .note-card:focus-within button.flat, .rl .notes .note-card:focus-within menubutton,
+.rl .notes .note-card button.flat.on { opacity: 1; }
+.rl .player { background: alpha(white, .75); border-radius: 12px; }
+.rl.dark .player { background: alpha(white, .055); }
+.rl .player button.play { min-width: 34px; min-height: 34px; border-radius: 999px; padding: 0;
+  background: @accent_bg_color; color: @accent_fg_color; }
+.rl .player button.play:hover { background: mix(@accent_bg_color, white, .12); }
+.rl .player-art { border-radius: 8px; background: alpha(currentColor, .08); }
+.rl .conversations > row { transition: background 120ms ease-out; }
+.rl .conversations > row:hover { background: alpha(currentColor, .05); }
