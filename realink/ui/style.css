@@ -47,7 +47,7 @@ window.rl.dark { background: linear-gradient(170deg, #232427, #1f1f20 60%, #2221
 .rl .badge { background: @accent_bg_color; color: @accent_fg_color; border-radius: 99px;
   font-size: .6em; font-weight: 700; min-width: 11px; padding: 0 2px; }
 
-.rl button.key { background: alpha(white, .85); box-shadow: none; border-radius: 3px; }
+.rl button.key { background: alpha(white, .85); box-shadow: none; border-radius: 12px; min-height: 52px; }
 .rl.dark button.key { background: #1f1f1f; }
 .rl button.key:hover { background: alpha(@accent_bg_color, .28); }
 .rl .digit { font-size: 1.45em; font-weight: 400; }
@@ -149,3 +149,4 @@ window.mirror .mirror-bar separator { background: rgba(255, 255, 255, .14); min-
 .rl .player-art { border-radius: 8px; background: alpha(currentColor, .08); }
 .rl .conversations > row { transition: background 120ms ease-out; }
 .rl .conversations > row:hover { background: alpha(currentColor, .05); }
+.rl button.reply { padding: 2px 0; min-height: 24px; margin-top: 4px; }

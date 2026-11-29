@@ -342,7 +342,8 @@ class SidePanel(Gtk.Box):
         box.append(top)
         for css, text in (("heading", note.title), ("body", note.text)):
             if text:
-                w = label(css, text)
+                # a preview: Pango limits lines per paragraph, so line breaks would let long texts run on
+                w = label(css, " ".join(text.split()))
                 w.set_wrap_mode(2)
                 w.set_lines(3)
                 w.set_ellipsize(3)
@@ -397,7 +398,22 @@ class SidePanel(Gtk.Box):
         line = Gtk.Box(spacing=4, margin_top=6)
         line.append(entry)
         line.append(button("document-send-symbolic", "Send reply", send))
-        return line
+        # the reply box opens on demand, as in the reference app; a draft keeps it open
+        revealer = Gtk.Revealer(child=line, reveal_child=bool(self.drafts.get(note.id)),
+                                transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN, transition_duration=180)
+        reply = Gtk.Button(label="Reply", halign=Gtk.Align.START, visible=not revealer.get_reveal_child())
+        reply.add_css_class("link-action")
+        reply.add_css_class("reply")
+
+        def open_reply(_b):
+            reply.set_visible(False)
+            revealer.set_reveal_child(True)
+            entry.grab_focus()
+        reply.connect("clicked", open_reply)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(reply)
+        box.append(revealer)
+        return box
 
     def _deliver(self, notes, note_id, text, entry):
         notes.reply(note_id, text)

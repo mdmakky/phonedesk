@@ -42,3 +42,15 @@ def call_status(state, seconds):
         return f"Active · {h}:{m:02d}:{s:02d}" if h else f"Active · {m:02d}:{s:02d}"
     return {"dialing": "Calling…", "alerting": "Calling…", "incoming": "Incoming call",
             "waiting": "Waiting", "held": "On hold"}.get(state, state.capitalize())
+
+
+def call_time(when, now):
+    """Short, relative call times like the reference app: Today 09:05, Yesterday 21:21, Thursday, 2 Nov."""
+    days = (now.date() - when.date()).days
+    if days == 0:
+        return when.strftime("Today %H:%M")
+    if days == 1:
+        return when.strftime("Yesterday %H:%M")
+    if 1 < days < 7:
+        return when.strftime("%A")
+    return f"{when.day} {when.strftime('%b')}" + ("" if when.year == now.year else f" {when.year}")
