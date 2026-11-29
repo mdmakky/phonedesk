@@ -385,25 +385,31 @@ class App(Adw.Application):
             except GLib.Error as e:
                 self.toast(f"Could not copy: {e.message}")
                 return
-            self._copy_when_focused(Gdk.ContentProvider.new_for_value(texture), "Screenshot copied")
+            self._copy(Path(path).read_bytes(), "image/jpeg", Gdk.ContentProvider.new_for_value(texture),
+                       "Screenshot copied")
         self._with_photo(photo_id, done)
 
-    def _copy_when_focused(self, content, done_text):
-        """Wayland only lets the focused app set the clipboard; a banner button leaves us unfocused,
-        so bring the window up and copy once it has focus."""
-        def copy():
+    def _copy(self, data, mime, content, done_text):
+        """Put phone data on the PC clipboard. Wayland only lets the focused app do that, and a banner
+        button or a background phone message leaves PhoneDesk unfocused, so wl-copy does it when present."""
+        if not self.window.is_active() and shutil.which("wl-copy"):
+            try:
+                subprocess.run(["wl-copy", "--type", mime], input=data, check=True, timeout=5)
+                self.toast(done_text)
+                return
+            except (OSError, subprocess.SubprocessError):
+                pass  # fall back to bringing the window up
+        if self.window.is_active():
             self.window.get_clipboard().set_content(content)
             self.toast(done_text)
-
-        if self.window.is_active():
-            copy()
             return
         handler = None
 
         def focused(window, _param):
             if window.is_active():
                 window.disconnect(handler)
-                copy()
+                window.get_clipboard().set_content(content)
+                self.toast(done_text)
 
         handler = self.window.connect("notify::is-active", focused)
         self.window.present()
@@ -514,7 +520,8 @@ class App(Adw.Application):
                                              GLib.get_host_name())
 
     def _phone_clipboard(self, text):
-        self._copy_when_focused(Gdk.ContentProvider.new_for_value(text), "Copied from your phone")
+        self._copy(text.encode(), "text/plain;charset=utf-8", Gdk.ContentProvider.new_for_value(text),
+                   "Copied from your phone")
 
     def _call_number(self, number):
         if self.calls:
