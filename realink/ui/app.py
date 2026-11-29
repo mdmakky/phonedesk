@@ -20,6 +20,7 @@ from ..engine.messages import is_new_sms
 from .apps_page import AppsPage
 from .files_page import FilesPage
 from .mirror_window import MirrorWindow
+from .camera import PhoneCamera
 from . import pair_page
 from .calls_page import CallsPage
 from .messages_page import MessagesPage
@@ -474,15 +475,43 @@ class App(Adw.Application):
         self.mirror_window = None
 
     def _video(self, _phone, item):
-        """Video thread. Packets with no window open are dropped."""
+        """Video thread. The first item says screen or camera; packets with nowhere to go are dropped."""
+        if isinstance(item, dict):
+            self.video_kind = item.get("kind", "screen")
+            if self.video_kind == "camera":
+                self.camera = PhoneCamera()
+                GLib.idle_add(self._camera_shown, True)
+                return
+        if self.video_kind == "camera":
+            if item is None:
+                camera, self.camera = self.camera, None
+                if camera:
+                    camera.stop()
+                GLib.idle_add(self._camera_shown, False)
+            elif self.camera:
+                self.camera.feed(item)
+            return
         window = self.mirror_window
         if window is not None:
             window.feed(item)
+
+    def _webcam(self, on):
+        """Side panel button: the phone's camera as this PC's webcam."""
+        if on:
+            self.guard(self.companion.camera_start, self.settings["camera"])
+            self.toast("Starting the phone camera. Pick “PhoneDesk camera” in your video app.")
+        else:
+            self.guard(self.companion.camera_stop)
+
+    def _camera_shown(self, on):
+        self.side.set_camera(on)
+        return False
 
     def _start_link(self):
         """The connection to the PhoneDesk phone app."""
         self.companion, self.link, self.withdraw, self.pair_dialog = None, None, None, None
         self.mirror_window, self.shot_names = None, {}
+        self.camera, self.video_kind = None, "screen"
         folder = Path(GLib.get_user_data_dir()) / "realink"
         try:
             self.identity = ensure_identity(folder)
@@ -502,6 +531,9 @@ class App(Adw.Application):
         self.companion.on_note(self._note_banner)
         self.companion.on_screenshot(self._screenshot)
         self.companion.on_url(self._open_link)
+        self.companion.on_camera_stopped(lambda reason: self.toast(
+            "Allow the camera for PhoneDesk on the phone" if reason == "permission" else "The phone camera stopped"))
+        self.side.on_camera = self._webcam
         self.companion.on_file(lambda path: self.toast(f"Received {path.name} in Downloads"))
         self.companion.on_clipboard(self._phone_clipboard)
         self.apps.companion, self.apps.show_screen = self.companion, self._mirror

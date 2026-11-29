@@ -187,6 +187,9 @@ class LinkService : Service() {
                     "volume.set" -> message.optInt("level", -1).takeIf { it >= 0 }?.let(status::setVolume)
                     "mirror.start" -> MirrorService.ask(this, message.optInt("max", 1280), message.optInt("fps", 30))
                     "mirror.stop" -> MirrorService.stop(this)
+                    "camera.start" -> CameraService.ask(this, message.optString("facing", "back"),
+                        message.optInt("max", 1280), message.optInt("fps", 30))
+                    "camera.stop" -> CameraService.stop(this)
                     "input.tap", "input.long", "input.swipe", "input.key", "input.text" ->
                         RealinkAccessibility.instance?.handle(message)
                     "apps.request" -> opened.send(Apps.list(this))

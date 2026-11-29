@@ -20,4 +20,12 @@ class MirrorTest {
         assertEquals(1079f, Mirror.pixel(1.0, 1080))
         assertEquals(539.5f, Mirror.pixel(0.5, 1080))
     }
+
+    @Test fun cameraSizePrefersWideThatFits() {
+        val sizes = listOf(4032 to 3024, 1920 to 1080, 1280 to 720, 1440 to 1080, 640 to 480)
+        assertEquals(1280 to 720, Mirror.cameraSize(sizes, 1280))
+        assertEquals(1920 to 1080, Mirror.cameraSize(sizes, 1920))
+        assertEquals(640 to 480, Mirror.cameraSize(listOf(640 to 480, 4032 to 3024), 1280))
+        assertEquals(null, Mirror.cameraSize(listOf(4032 to 3024), 1280))
+    }
 }

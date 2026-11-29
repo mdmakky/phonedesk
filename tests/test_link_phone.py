@@ -531,3 +531,21 @@ class PhoneFilesTest(unittest.TestCase):
         f.write_bytes(b"x")
         send_files(self.c, [f], folder="Download")
         self.assertEqual(self.server.sent[0][1]["dir"], "Download")
+
+
+class CameraTest(unittest.TestCase):
+    def test_start_stop_and_phone_ending_it(self):
+        server = FakeServer()
+        server.up.add("p1")
+        c = Companion(server)
+        ended = []
+        c.on_camera_stopped(ended.append)
+        c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        c.camera_start("front")
+        c.camera_stop()
+        with self.assertRaises(ValueError):
+            c.camera_start("side")
+        self.assertEqual([m for _, m in server.sent], [
+            {"type": "camera.start", "facing": "front", "max": 1280, "fps": 30}, {"type": "camera.stop"}])
+        c.handle("message", {"phone": "p1", "type": "camera.stopped", "reason": "permission"})
+        self.assertEqual(ended, ["permission"])

@@ -131,7 +131,7 @@ class ServerTest(unittest.TestCase):
         v = self.client()
         v.send({"type": "video.hello", "token": token, "id": "p1", "width": 1080, "height": 2400})
         self.assertEqual(v.receive()["type"], "video.ok")
-        self.assertEqual(self.video.get(timeout=5), ("p1", {"width": 1080, "height": 2400}))
+        self.assertEqual(self.video.get(timeout=5), ("p1", {"width": 1080, "height": 2400, "kind": "screen"}))
         body = b"\x00\x00\x00\x01\x67"
         v.sock.sendall(struct.pack(">IQB", 9 + len(body), 42, 1) + body)
         self.assertEqual(self.video.get(timeout=5), ("p1", [(42, 1, body)]))
@@ -146,3 +146,11 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(v.receive()["type"], "video.denied")
         self.assertIsNone(v.receive())
         self.assertTrue(self.video.empty())
+
+    def test_camera_video_is_marked(self):
+        token = self.paired_token()
+        v = self.client()
+        v.send({"type": "video.hello", "token": token, "id": "p1", "width": 1280, "height": 720, "kind": "camera"})
+        self.assertEqual(v.receive()["type"], "video.ok")
+        self.assertEqual(self.video.get(timeout=5), ("p1", {"width": 1280, "height": 720, "kind": "camera"}))
+        v.close()

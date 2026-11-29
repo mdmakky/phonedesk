@@ -58,6 +58,9 @@ class SidePanel(Gtk.Box):
                                 lambda: self.guard(self._media, "PlayPause"))
         self.companion = None  # set by the app once the phone link is up
         self.ring = self._quick("Ring my phone", "find-location-symbolic", lambda: self.guard(self._ring))
+        self.on_camera, self.camera_on = lambda _on: None, False  # set by the app
+        self.webcam = self._quick("Use the phone as this PC's webcam", "camera-web-symbolic",
+                                  lambda: self.on_camera(not self.camera_on))
         self.send_files, self.mirror_screen = send_files, mirror_screen
         self.phone_state = {"dnd": None, "ringer": None}
 
@@ -128,6 +131,11 @@ class SidePanel(Gtk.Box):
         self.warning.set_visible(self.companion.notification_access() is False)
         self.guard(self._fill)
         self._show_phone_state({"dnd": self.companion.dnd(), "ringer": self.companion.ringer()})
+
+    def set_camera(self, on):
+        self.camera_on = on
+        (self.webcam.add_css_class if on else self.webcam.remove_css_class)("on")
+        self.webcam.set_tooltip_text("Stop using the phone as webcam" if on else "Use the phone as this PC's webcam")
 
     def _wallpaper(self, colours):
         """Paint the phone picture in the phone's own wallpaper colours (Android shares those freely)."""
