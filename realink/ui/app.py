@@ -385,10 +385,28 @@ class App(Adw.Application):
             except GLib.Error as e:
                 self.toast(f"Could not copy: {e.message}")
                 return
-            # PyGObject has no set_texture; a content provider holding the texture is the same thing
-            Gdk.Display.get_default().get_clipboard().set_content(Gdk.ContentProvider.new_for_value(texture))
-            self.toast("Screenshot copied")
+            self._copy_when_focused(Gdk.ContentProvider.new_for_value(texture), "Screenshot copied")
         self._with_photo(photo_id, done)
+
+    def _copy_when_focused(self, content, done_text):
+        """Wayland only lets the focused app set the clipboard; a banner button leaves us unfocused,
+        so bring the window up and copy once it has focus."""
+        def copy():
+            self.window.get_clipboard().set_content(content)
+            self.toast(done_text)
+
+        if self.window.is_active():
+            copy()
+            return
+        handler = None
+
+        def focused(window, _param):
+            if window.is_active():
+                window.disconnect(handler)
+                copy()
+
+        handler = self.window.connect("notify::is-active", focused)
+        self.window.present()
 
     def _shot_save(self, photo_id):
         def done(path):
@@ -496,8 +514,7 @@ class App(Adw.Application):
                                              GLib.get_host_name())
 
     def _phone_clipboard(self, text):
-        Gdk.Display.get_default().get_clipboard().set(text)
-        self.toast("Copied from your phone")
+        self._copy_when_focused(Gdk.ContentProvider.new_for_value(text), "Copied from your phone")
 
     def _call_number(self, number):
         if self.calls:
