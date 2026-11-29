@@ -361,6 +361,10 @@ class App(Adw.Application):
             except EngineError:
                 thumb = None
             GLib.idle_add(show, thumb)
+            try:
+                photos.full(shot["id"])  # fetch the original now, so Copy and Save are instant
+            except EngineError:
+                pass  # Copy fetches it again and reports the error
 
         threading.Thread(target=work, daemon=True).start()
 
@@ -396,7 +400,9 @@ class App(Adw.Application):
         if not self.window.is_active() and shutil.which("wl-copy"):
             try:
                 subprocess.run(["wl-copy", "--type", mime], input=data, check=True, timeout=5)
-                self.toast(done_text)
+                note = Gio.Notification.new(done_text)
+                note.set_body("Ready to paste")
+                self.send_notification("copied", note)
                 return
             except (OSError, subprocess.SubprocessError):
                 pass  # fall back to bringing the window up
