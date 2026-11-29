@@ -1,6 +1,8 @@
 """The phone's camera as a PC webcam, in a small window with a live preview and a back / front choice.
 The same picture goes to a PipeWire camera node that video apps (Meet in Firefox, Zoom, OBS, GNOME Snapshot)
 list as "PhoneDesk camera". Closing the window stops the camera."""
+from pathlib import Path
+
 import gi
 
 gi.require_version("Gst", "1.0")
@@ -9,11 +11,24 @@ from gi.repository import GLib, Gst  # noqa: E402
 from ..engine.bus import EngineError  # noqa: E402
 from .widgets import Adw, Gtk, label  # noqa: E402
 
-PIPELINE = ("appsrc name=src is-live=true do-timestamp=true format=time "
-            "caps=video/x-h264,stream-format=byte-stream,alignment=au ! h264parse ! decodebin ! videoconvert ! "
-            "tee name=t "
-            "t. ! queue ! video/x-raw,format=I420 ! pipewiresink name=camera mode=provide client-name=PhoneDesk "
-            "t. ! queue leaky=downstream max-size-buffers=2 ! videoconvert ! gtk4paintablesink name=preview sync=false")
+LABEL = "PhoneDesk camera"
+DECODE = ("appsrc name=src is-live=true do-timestamp=true format=time "
+          "caps=video/x-h264,stream-format=byte-stream,alignment=au ! h264parse ! decodebin ! videoconvert ! tee name=t "
+          "t. ! queue leaky=downstream max-size-buffers=2 ! videoconvert ! gtk4paintablesink name=preview sync=false ")
+PIPEWIRE = "t. ! queue ! video/x-raw,format=I420 ! pipewiresink name=camera mode=provide client-name=PhoneDesk"
+# a v4l2loopback device every app sees as a plain webcam, made with card_label="PhoneDesk camera"
+LOOPBACK = "t. ! queue ! videoconvert ! video/x-raw,format=YUY2 ! v4l2sink device={device} sync=false"
+
+
+def loopback_device(sysfs=Path("/sys/class/video4linux")):
+    """/dev/videoN of a v4l2loopback device labelled PhoneDesk camera, or None."""
+    for entry in sorted(sysfs.glob("video*")):
+        try:
+            if (entry / "name").read_text().strip() == LABEL:
+                return f"/dev/{entry.name}"
+        except OSError:
+            continue
+    return None
 PROPS = 'props, media.class=(string)Video/Source, media.role=(string)Camera, node.description=(string)"PhoneDesk camera"'
 FACES = ("back", "front")
 
@@ -24,9 +39,12 @@ class CameraWindow(Adw.Window):
         self.companion, self.on_facing, self.on_closed = companion, on_facing, on_closed
         self.facing, self.switching = facing, None
         Gst.init(None)
-        self.pipeline = Gst.parse_launch(PIPELINE)
+        device = loopback_device()
+        # one camera only: with the loopback device present, PipeWire already lists it, so no second node
+        self.pipeline = Gst.parse_launch(DECODE + (LOOPBACK.format(device=device) if device else PIPEWIRE))
         self.src = self.pipeline.get_by_name("src")
-        self.pipeline.get_by_name("camera").set_property("stream-properties", Gst.Structure.from_string(PROPS)[0])
+        if not device:
+            self.pipeline.get_by_name("camera").set_property("stream-properties", Gst.Structure.from_string(PROPS)[0])
 
         self.picture = Gtk.Picture(paintable=self.pipeline.get_by_name("preview").get_property("paintable"),
                                    content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True, hexpand=True, vexpand=True)
