@@ -104,10 +104,12 @@ class LinkService : Service() {
 
     private fun loop() {
         var wait = 2L
+        var spotted: Pair<String, Int>? = null  // the PC announced itself while we were waiting
         while (running && store.paired) {
             LinkState.status.value = LinkStatus.Searching
             val fingerprint = store.fingerprint ?: break
-            val found = discover()
+            val found = spotted ?: discover(4)
+            spotted = null
             val host = found?.first ?: store.host
             val port = found?.second ?: store.port
             if (host != null) {
@@ -126,7 +128,8 @@ class LinkService : Service() {
             }
             if (!running) break
             update("Looking for ${store.pcName}")
-            Thread.sleep(wait * 1000)
+            // wait by listening: the moment the PC app starts and announces itself, connect
+            spotted = discover(wait)
             wait = (wait * 2).coerceAtMost(60)
         }
     }
@@ -219,8 +222,8 @@ class LinkService : Service() {
         quietly { link?.send(msg("battery", "level" to level, "charging" to charging)) }
     }
 
-    /** Find the PC on this Wi-Fi with mDNS; null after 4 seconds. */
-    private fun discover(): Pair<String, Int>? {
+    /** Find the PC on this Wi-Fi with mDNS; null after seconds without an answer. */
+    private fun discover(seconds: Long): Pair<String, Int>? {
         val nsd = getSystemService(NsdManager::class.java)
         val result = AtomicReference<Pair<String, Int>?>()
         val done = CountDownLatch(1)
@@ -243,7 +246,7 @@ class LinkService : Service() {
             override fun onStopDiscoveryFailed(type: String, code: Int) {}
         }
         quietly { nsd.discoverServices("_realink._tcp", NsdManager.PROTOCOL_DNS_SD, listener) }
-        done.await(4, TimeUnit.SECONDS)
+        done.await(seconds, TimeUnit.SECONDS)
         quietly { nsd.stopServiceDiscovery(listener) }
         return result.get()
     }

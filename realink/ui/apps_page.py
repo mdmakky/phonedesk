@@ -1,3 +1,4 @@
+import json
 import os
 import re
 import threading
@@ -12,6 +13,7 @@ from ..engine.bus import EngineError
 from .widgets import Adw, Gtk, label
 
 PHONE_ICONS = Path.home() / ".cache/realink/phone-app-icons"
+APPS_CACHE = Path.home() / ".cache/realink/phone-apps.json"  # last list, shown at once while it refreshes
 LAUNCHERS = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "applications"
 
 
@@ -46,10 +48,34 @@ class AppsPage(Gtk.Box):
         for w in (self.recent_title, self.recent_grid, self.favourite_title, self.favourite_grid,
                   self.all_title, self.grid):
             sections.append(w)
+        for heading in (self.recent_title, self.favourite_title, self.all_title):
+            heading.set_visible(False)  # until there is something under it
         scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, child=sections)
-        for w in (header, self.status, self.search, scroll):
+        waiting = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, valign=Gtk.Align.CENTER, vexpand=True)
+        waiting.append(Adw.Spinner(width_request=28, height_request=28))
+        hint = Gtk.Label(label="Getting your phone\u2019s apps\u2026")
+        hint.add_css_class("dim")
+        waiting.append(hint)
+        self.view = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=150, vexpand=True)
+        self.view.add_named(scroll, "apps")
+        self.view.add_named(waiting, "loading")
+        for w in (header, self.status, self.search, self.view):
             self.append(w)
-        self.connect("map", lambda _w: self.all_apps or self.load())
+        self._from_cache()
+        self.loaded = False  # refreshed from the phone in this session
+        self.connect("map", lambda _w: self.loaded or self.load())
+
+    def _from_cache(self):
+        try:
+            cached = json.loads(APPS_CACHE.read_text())
+            self.all_apps = [App(name, package) for name, package in cached["apps"]]
+            self.recent = [p for p in cached["recent"] if isinstance(p, str)]
+        except (OSError, ValueError, KeyError, TypeError):
+            return
+        self.icons = {a.package: PHONE_ICONS / f"{a.package}.png" for a in self.all_apps
+                      if (PHONE_ICONS / f"{a.package}.png").is_file()}
+        self.search.set_visible(bool(self.all_apps))
+        self._fill()
 
     def _grid(self):
         grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, valign=Gtk.Align.START,
@@ -61,7 +87,8 @@ class AppsPage(Gtk.Box):
         if self.busy or not (self.companion and self.companion.active()):
             return
         self.busy = True
-        self.status.set_label("Getting the phone's apps…")
+        if not self.all_apps:
+            self.view.set_visible_child_name("loading")
         companion = self.companion
 
         def work():
@@ -87,9 +114,16 @@ class AppsPage(Gtk.Box):
 
         def done(result, error):
             self.busy = False
+            self.view.set_visible_child_name("apps")
             self.status.set_label(error or "")
             if result:
                 self.all_apps, self.icons, self.recent = result
+                self.loaded = True
+                try:
+                    APPS_CACHE.write_text(json.dumps({"apps": [[a.name, a.package] for a in self.all_apps],
+                                                      "recent": self.recent}))
+                except OSError:
+                    pass  # the cache is only a speed-up
             self.search.set_visible(bool(self.all_apps))
             self._fill()
             return False

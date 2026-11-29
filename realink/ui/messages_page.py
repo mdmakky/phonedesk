@@ -46,7 +46,16 @@ class MessagesPage(Gtk.Box):
         self.listbox.add_css_class("conversations")
         self.listbox.connect("activate", lambda _l, position: self.open(int(self.threads_shown.get_string(position))))
         scroll = Gtk.ScrolledWindow(vexpand=True, hscrollbar_policy=Gtk.PolicyType.NEVER, child=self.listbox)
-        for w in (header, self.search, scroll):
+        waiting = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, valign=Gtk.Align.CENTER, vexpand=True)
+        waiting.append(Adw.Spinner(width_request=28, height_request=28))
+        hint = Gtk.Label(label="Loading your messages\u2026")
+        hint.add_css_class("dim")
+        waiting.append(hint)
+        self.list_state = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=150,
+                                    vexpand=True)
+        self.list_state.add_named(scroll, "list")
+        self.list_state.add_named(waiting, "loading")
+        for w in (header, self.search, self.list_state):
             left.append(w)
 
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, hexpand=True,
@@ -110,6 +119,9 @@ class MessagesPage(Gtk.Box):
     def _load(self):
         for message in self.messages.conversations():
             self._add(message)
+        if not self.latest:
+            self.list_state.set_visible_child_name("loading")
+            GLib.timeout_add_seconds(15, lambda: self.list_state.set_visible_child_name("list") or False)
         self.messages.request_all()
 
     def _add(self, message):
@@ -142,6 +154,8 @@ class MessagesPage(Gtk.Box):
         return False
 
     def _render_list(self):
+        if self.latest:
+            self.list_state.set_visible_child_name("list")
         self.on_unread(sum(m.incoming and not m.read for m in self.latest.values()))
         query = self.search.get_text().strip().lower()
         shown = [m for m in sorted(self.latest.values(), key=lambda m: m.date, reverse=True)

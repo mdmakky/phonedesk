@@ -23,6 +23,7 @@ class CallsPage(Gtk.Box):
         self.syncing = False
         self.contacts, self.loading, self.stale = [], False, False
         self.on_contacts, self.fetched = on_contacts, False
+        self.lookup = lambda number: number  # number -> contact name, once contacts load
         self.on_ring = on_ring
         self.fetch_phonebook = None  # the phone app's (contacts, history); None uses Bluetooth
         self.bluetooth_book = True  # off while a phone app is paired, it answers faster
@@ -241,7 +242,9 @@ class CallsPage(Gtk.Box):
         return r
 
     def _history_row(self, entry, number, when):
-        name = entry.name or number or "Private number"  # phone text, plain labels only
+        # the phone's cached name is often empty (Samsung): fall back to the contact list
+        found = self.lookup(number) if number else ""
+        name = entry.name or (found if found != number else "") or number or "Private number"  # plain labels only
         kind = Gtk.Box(spacing=6)
         kind.add_css_class("kind")
         kind.add_css_class("missed" if entry.kind == "Missed" else "dim")
@@ -314,6 +317,7 @@ class CallsPage(Gtk.Box):
                                 "sharing for this computer in Bluetooth settings.")
             return
         self.contacts = sorted(contacts, key=lambda c: c.name.lower())
+        self.lookup = phonebook.name_lookup(self.contacts)
         self.on_contacts(self.contacts)
         self.note.set_label("" if history else "The phone shared no call history.")
         clear(self.history)
