@@ -19,6 +19,13 @@ object Mirror {
         return fit(width) to fit(height)
     }
 
+    /** The camera size for a webcam: the largest 16:9 one that fits max on its long side, else the largest that fits. */
+    fun cameraSize(sizes: List<Pair<Int, Int>>, max: Int): Pair<Int, Int>? {
+        val fits = sizes.filter { (w, h) -> maxOf(w, h) <= max && w % 2 == 0 && h % 2 == 0 }
+        val wide = fits.filter { (w, h) -> w * 9 == h * 16 }
+        return (wide.ifEmpty { fits }).maxByOrNull { (w, h) -> w * h }
+    }
+
     /** A 0..1 fraction from the PC as a pixel on a screen side of size px. */
     fun pixel(fraction: Double, size: Int): Float = (fraction.coerceIn(0.0, 1.0) * (size - 1)).toFloat()
 }

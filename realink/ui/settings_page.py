@@ -141,6 +141,14 @@ class SettingsPage(Gtk.Box):
                           "Only while the PhoneDesk window is not in front. Muted apps stay quiet.",
                           self._switch(self.values["note_alerts"], lambda on: self._save("note_alerts", on))))
         page.append(notes)
+        webcam = group("Webcam")
+        faces = ["back", "front"]
+        lens = Gtk.DropDown(model=Gtk.StringList.new(["Back camera", "Front camera"]),
+                            selected=faces.index(self.values["camera"]))
+        lens.connect("notify::selected", lambda d, _p: self._save("camera", faces[d.get_selected()]))
+        webcam.append(card("Phone camera to use", "Start it with the camera button beside the phone. "
+                           "Video apps list it as “PhoneDesk camera”.", lens))
+        page.append(webcam)
         messages = group("Messages")
         messages.append(card("Show notification banners for new messages",
                              "Only while the PhoneDesk window is not in front",

@@ -105,41 +105,14 @@ class MirrorService : Service() {
                 "width" to width, "height" to height))
             if (opened.receive().optString("type") != "video.ok") return
 
-            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
-                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000)
-                setInteger(MediaFormat.KEY_FRAME_RATE, fps)
-                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-                // a still screen still sends frames, so the PC's idle timeout never fires
-                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
-            }
-            val encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            val encoder = h264Encoder(width, height, fps)
             codec = encoder
-            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val surface = encoder.createInputSurface()
             encoder.start()
             display = projection.createVirtualDisplay("PhoneDesk", width, height, metrics.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
 
-            val out = BufferedOutputStream(opened.output, 256 * 1024)
-            val info = MediaCodec.BufferInfo()
-            while (running) {
-                val index = encoder.dequeueOutputBuffer(info, 100_000)
-                if (index < 0) continue
-                val buffer = encoder.getOutputBuffer(index)
-                if (buffer != null && info.size > 0) {
-                    val bytes = ByteArray(info.size)
-                    buffer.position(info.offset)
-                    buffer.get(bytes)
-                    var kind = 0
-                    if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) kind = kind or Mirror.CONFIG
-                    if (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0) kind = kind or Mirror.KEY
-                    out.write(Mirror.header(bytes.size, info.presentationTimeUs, kind))
-                    out.write(bytes)
-                    out.flush()
-                }
-                encoder.releaseOutputBuffer(index, false)
-            }
+            pumpVideo(encoder, opened) { running }
         } catch (e: Exception) {
             // PC closed the window, Wi-Fi dropped, or the encoder failed: end the same way
             android.util.Log.w("PhoneDesk", "screen sharing ended: ${e.javaClass.simpleName}: ${e.message}")
@@ -165,5 +138,43 @@ class MirrorService : Service() {
         return NotificationCompat.Builder(this, CHANNEL).setSmallIcon(R.drawable.ic_link)
             .setContentTitle("Sharing this screen with your PC").setOngoing(true).setSilent(true)
             .addAction(0, "Stop", stop).build()
+    }
+}
+
+/** Encoder output to the PC's video connection as packets, until running() is false. Shared by screen and camera. */
+fun pumpVideo(encoder: MediaCodec, link: Link, running: () -> Boolean) {
+    val out = BufferedOutputStream(link.output, 256 * 1024)
+    val info = MediaCodec.BufferInfo()
+    while (running()) {
+        val index = encoder.dequeueOutputBuffer(info, 100_000)
+        if (index < 0) continue
+        val buffer = encoder.getOutputBuffer(index)
+        if (buffer != null && info.size > 0) {
+            val bytes = ByteArray(info.size)
+            buffer.position(info.offset)
+            buffer.get(bytes)
+            var kind = 0
+            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) kind = kind or Mirror.CONFIG
+            if (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0) kind = kind or Mirror.KEY
+            out.write(Mirror.header(bytes.size, info.presentationTimeUs, kind))
+            out.write(bytes)
+            out.flush()
+        }
+        encoder.releaseOutputBuffer(index, false)
+    }
+}
+
+/** An H.264 encoder fed from a Surface, as the PC's decoder expects it. */
+fun h264Encoder(width: Int, height: Int, fps: Int): MediaCodec {
+    val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+        setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+        setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000)
+        setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+        setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+        // a still picture still sends frames, so the PC's idle timeout never fires
+        setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
+    }
+    return MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
+        configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
     }
 }

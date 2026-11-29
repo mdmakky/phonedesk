@@ -34,6 +34,7 @@ class Companion:
         self.art_cache = ART_CACHE
         self.url_callbacks, self.preferred = [], None
         self.fetches, self.transfers = {}, {}  # fetch id -> Incoming; transfer id -> fetch id
+        self.camera_callbacks = []
 
     def on_change(self, callback):
         self.callbacks.append(callback)
@@ -145,6 +146,11 @@ class Companion:
                     for callback in self.shot_callbacks:
                         callback(shot)
                 return
+            elif kind == "camera.stopped":
+                reason = data.get("reason")
+                for callback in self.camera_callbacks:
+                    callback(reason if isinstance(reason, str) else "")
+                return
             elif kind == "mirror.stopped":
                 reason = data.get("reason")
                 for callback in self.mirror_callbacks:
@@ -247,6 +253,19 @@ class Companion:
     def on_note(self, callback):
         """callback(kind, note): "posted" for a notification new on the phone, "removed" when it goes."""
         self.note_callbacks.append(callback)
+
+    def camera_start(self, facing="back", max_side=1280, fps=30):
+        """The phone's camera as a PC webcam; video comes on the video connection with kind camera."""
+        if facing not in ("back", "front"):
+            raise ValueError(facing)
+        self.send({"type": "camera.start", "facing": facing, "max": max_side, "fps": fps})
+
+    def camera_stop(self):
+        self.send({"type": "camera.stop"})
+
+    def on_camera_stopped(self, callback):
+        """callback(reason): the phone stopped the camera, or could not start it."""
+        self.camera_callbacks.append(callback)
 
     def on_mirror_stopped(self, callback):
         """callback(reason): the phone ended mirroring or its user declined it."""

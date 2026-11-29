@@ -21,7 +21,7 @@ def _hang_up(conn):
 
 class LinkServer:
     def __init__(self, identity, pairing, on_event, port=47820, host="0.0.0.0", on_video=None):
-        """on_video(phone_id, x) runs on the video thread: x is {width, height} first,
+        """on_video(phone_id, x) runs on the video thread: x is {width, height, kind} first (kind: screen or camera),
         then lists of (pts_us, flags, h264) packets, then None when the video link ends."""
         self.identity, self.pairing, self.on_event = identity, pairing, on_event
         self.on_video = on_video or (lambda _phone, _x: None)
@@ -149,7 +149,8 @@ class LinkServer:
                 conn.sendall(encode({"type": "video.denied", "reason": "unknown phone"}))
                 return None
             conn.sendall(encode({"type": "video.ok"}))
-            self.on_video(phone["id"], {"width": size[0], "height": size[1]})
+            kind = "camera" if message.get("kind") == "camera" else "screen"
+            self.on_video(phone["id"], {"width": size[0], "height": size[1], "kind": kind})
             return {**phone, "video": True}
         return None
 
