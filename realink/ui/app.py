@@ -212,6 +212,7 @@ class App(Adw.Application):
             face.append(line)
             face.append(mark)
             tab = Gtk.ToggleButton(child=face)
+            tab.update_property([Gtk.AccessibleProperty.LABEL], [name])  # the label inside is not read out
             tab.add_css_class("tab")
             tab.connect("toggled", lambda t, n=name: t.get_active() and pages.set_visible_child_name(n))
             tabs.append(tab)
