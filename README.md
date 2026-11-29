@@ -33,6 +33,16 @@ Install the APK, open PhoneDesk on the phone and scan the code from **Show pairi
 
 Screen mirroring asks for Android's consent each time it starts. Control (clicks, swipes, typing) uses an accessibility service that acts only on input sent from the PC.
 
+## Webcam
+
+The camera button beside the phone opens a preview and makes the phone camera a webcam called "PhoneDesk camera". Without anything extra it is a PipeWire camera, which Firefox (with `media.webrtc.camera.allow-pipewire` on), OBS and GNOME Snapshot can use. For every app, Chrome and Zoom included, add a v4l2loopback device once:
+
+    sudo dnf install akmod-v4l2loopback v4l2loopback       # from RPM Fusion
+    echo v4l2loopback | sudo tee /etc/modules-load.d/v4l2loopback.conf
+    echo 'options v4l2loopback exclusive_caps=1 card_label="PhoneDesk camera"' | sudo tee /etc/modprobe.d/v4l2loopback.conf
+
+With Secure Boot on, enroll the akmods signing key once (`sudo mokutil --import /etc/pki/akmods/certs/public_key.der`, then reboot and choose Enroll MOK). PhoneDesk uses the device by itself when it exists.
+
 ## Install as a package
 
     packaging/build-rpm.sh
