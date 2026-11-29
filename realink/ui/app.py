@@ -436,7 +436,7 @@ class App(Adw.Application):
         self._mirror()
 
     def _mirror_closed(self):
-        self.mirror_window, self.shot_names = None, {}
+        self.mirror_window = None
 
     def _video(self, _phone, item):
         """Video thread. Packets with no window open are dropped."""
@@ -447,7 +447,7 @@ class App(Adw.Application):
     def _start_link(self):
         """The connection to the PhoneDesk phone app."""
         self.companion, self.link, self.withdraw, self.pair_dialog = None, None, None, None
-        self.mirror_window = None
+        self.mirror_window, self.shot_names = None, {}
         folder = Path(GLib.get_user_data_dir()) / "realink"
         try:
             self.identity = ensure_identity(folder)
