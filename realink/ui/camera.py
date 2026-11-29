@@ -1,28 +1,129 @@
-"""The phone's camera as a PC webcam: H.264 from the video connection into a PipeWire camera node,
-which apps using the camera portal (GNOME Snapshot, Firefox, OBS, ...) list as "PhoneDesk camera"."""
+"""The phone's camera as a PC webcam, in a small window with a live preview and a back / front choice.
+The same picture goes to a PipeWire camera node that video apps (Meet in Firefox, Zoom, OBS, GNOME Snapshot)
+list as "PhoneDesk camera". Closing the window stops the camera."""
 import gi
 
 gi.require_version("Gst", "1.0")
-from gi.repository import Gst  # noqa: E402
+from gi.repository import GLib, Gst  # noqa: E402
+
+from ..engine.bus import EngineError  # noqa: E402
+from .widgets import Adw, Gtk, label  # noqa: E402
 
 PIPELINE = ("appsrc name=src is-live=true do-timestamp=true format=time "
             "caps=video/x-h264,stream-format=byte-stream,alignment=au ! h264parse ! decodebin ! videoconvert ! "
-            "video/x-raw,format=I420 ! pipewiresink name=sink mode=provide client-name=PhoneDesk")
+            "tee name=t "
+            "t. ! queue ! video/x-raw,format=I420 ! pipewiresink name=camera mode=provide client-name=PhoneDesk "
+            "t. ! queue leaky=downstream max-size-buffers=2 ! videoconvert ! gtk4paintablesink name=preview sync=false")
 PROPS = 'props, media.class=(string)Video/Source, media.role=(string)Camera, node.description=(string)"PhoneDesk camera"'
+FACES = ("back", "front")
 
 
-class PhoneCamera:
-    def __init__(self):
+class CameraWindow(Adw.Window):
+    def __init__(self, companion, facing, on_facing, on_closed):
+        super().__init__(title="Phone camera", default_width=560, default_height=440)
+        self.companion, self.on_facing, self.on_closed = companion, on_facing, on_closed
+        self.facing, self.switching = facing, None
         Gst.init(None)
         self.pipeline = Gst.parse_launch(PIPELINE)
         self.src = self.pipeline.get_by_name("src")
-        self.pipeline.get_by_name("sink").set_property("stream-properties", Gst.Structure.from_string(PROPS)[0])
+        self.pipeline.get_by_name("camera").set_property("stream-properties", Gst.Structure.from_string(PROPS)[0])
+
+        self.picture = Gtk.Picture(paintable=self.pipeline.get_by_name("preview").get_property("paintable"),
+                                   content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True, hexpand=True, vexpand=True)
+        self.picture.update_property([Gtk.AccessibleProperty.LABEL], ["Phone camera preview"])
+        self.waiting = Adw.StatusPage(icon_name="camera-web-symbolic", title="Starting the phone camera",
+                                      description="Allow the camera on the phone if it asks.")
+        self.waiting.add_css_class("compact")
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=200)
+        self.stack.add_named(self.waiting, "waiting")
+        self.stack.add_named(self.picture, "preview")
+        frame = Gtk.Box(margin_start=12, margin_end=12, margin_top=6)
+        frame.add_css_class("camera-preview")
+        frame.set_overflow(Gtk.Overflow.HIDDEN)
+        frame.append(self.stack)
+
+        self.lens = Adw.ToggleGroup()
+        for name, text in zip(FACES, ("Back camera", "Front camera")):
+            self.lens.add(Adw.Toggle(name=name, label=text))
+        self.lens.set_active_name(facing)
+        self.lens.connect("notify::active-name", lambda g, _p: self._switch(g.get_active_name()))
+        hint = label("dim", "In your video app, pick “PhoneDesk camera”.")
+        hint.set_hexpand(True)
+        stop = Gtk.Button(label="Stop")
+        stop.add_css_class("destructive-action")
+        stop.connect("clicked", lambda _b: self.close())
+        bottom = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=10, margin_bottom=12)
+        for w in (self.lens, hint, stop):
+            bottom.append(w)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        box.append(frame)
+        box.append(bottom)
+        view = Adw.ToolbarView(content=box)
+        view.add_top_bar(Adw.HeaderBar())
+        self.set_content(view)
+        self.connect("close-request", self._close)
+
+    def open(self):
         self.pipeline.set_state(Gst.State.PLAYING)
+        self.present()
+        self._start()
 
-    def feed(self, packets):
-        """Video thread: H.264 access units from the phone."""
-        for _pts, _flags, data in packets:
-            self.src.emit("push-buffer", Gst.Buffer.new_wrapped(data))
+    def _start(self):
+        self.stack.set_visible_child_name("waiting")
+        try:
+            self.companion.camera_start(self.facing)
+        except EngineError as e:
+            self.waiting.set_title("Phone not connected")
+            self.waiting.set_description(str(e))
 
-    def stop(self):
+    def _switch(self, facing):
+        if facing == self.facing or facing not in FACES:
+            return
+        self.facing = facing
+        self.on_facing(facing)
+        self.switching = facing  # restart once the phone has closed the other camera
+        self.stack.set_visible_child_name("waiting")
+        try:
+            self.companion.camera_stop()
+        except EngineError:
+            self.switching = None
+
+    # video thread
+    def feed(self, item):
+        if item is None:
+            GLib.idle_add(self._ended)
+        elif isinstance(item, dict):
+            GLib.idle_add(self.stack.set_visible_child_name, "preview")
+        else:
+            for _pts, _flags, data in item:
+                self.src.emit("push-buffer", Gst.Buffer.new_wrapped(data))
+
+    def _ended(self):
+        if self.pipeline is None:
+            return False
+        if self.switching:
+            self.switching = None
+            self._start()
+            return False
+        self.waiting.set_title("The phone camera stopped")
+        self.waiting.set_description("Close this window, or pick a camera to start it again.")
+        self.stack.set_visible_child_name("waiting")
+        return False
+
+    def stopped(self, reason):
+        """The phone said it stopped (or could not start) the camera."""
+        if reason == "permission":
+            self.waiting.set_title("Camera not allowed")
+            self.waiting.set_description("Allow the camera for PhoneDesk on the phone, then pick a camera again.")
+            self.stack.set_visible_child_name("waiting")
+
+    def _close(self, _window):
+        try:
+            self.companion.camera_stop()
+        except EngineError:
+            pass
         self.pipeline.set_state(Gst.State.NULL)
+        self.pipeline = None
+        self.on_closed()
+        return False

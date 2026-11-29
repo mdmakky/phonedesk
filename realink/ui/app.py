@@ -20,7 +20,7 @@ from ..engine.messages import is_new_sms
 from .apps_page import AppsPage
 from .files_page import FilesPage
 from .mirror_window import MirrorWindow
-from .camera import PhoneCamera
+from .camera import CameraWindow
 from . import pair_page
 from .calls_page import CallsPage
 from .messages_page import MessagesPage
@@ -478,34 +478,38 @@ class App(Adw.Application):
         """Video thread. The first item says screen or camera; packets with nowhere to go are dropped."""
         if isinstance(item, dict):
             self.video_kind = item.get("kind", "screen")
-            if self.video_kind == "camera":
-                self.camera = PhoneCamera()
-                GLib.idle_add(self._camera_shown, True)
-                return
         if self.video_kind == "camera":
-            if item is None:
-                camera, self.camera = self.camera, None
-                if camera:
-                    camera.stop()
-                GLib.idle_add(self._camera_shown, False)
-            elif self.camera:
-                self.camera.feed(item)
+            window = self.camera
+            if window is not None:
+                window.feed(item)
             return
         window = self.mirror_window
         if window is not None:
             window.feed(item)
 
-    def _webcam(self, on):
-        """Side panel button: the phone's camera as this PC's webcam."""
-        if on:
-            self.guard(self.companion.camera_start, self.settings["camera"])
-            self.toast("Starting the phone camera. Pick “PhoneDesk camera” in your video app.")
-        else:
-            self.guard(self.companion.camera_stop)
+    def _webcam(self, _on=None):
+        """Side panel button: open the phone camera window (preview, back / front, stop)."""
+        if self.camera is not None:
+            self.camera.present()
+            return
+        if not self._own():
+            self.toast("Your phone is not connected")
+            return
+        self.camera = CameraWindow(self.companion, self.settings["camera"], self._camera_facing, self._camera_closed)
+        self.camera.set_application(self)
+        self.side.set_camera(True)
+        self.camera.open()
 
-    def _camera_shown(self, on):
-        self.side.set_camera(on)
-        return False
+    def _camera_facing(self, facing):
+        self._apply_settings({**self.settings, "camera": facing})
+        try:
+            settings.save(self.settings)
+        except OSError:
+            pass  # the choice still holds for this session
+
+    def _camera_closed(self):
+        self.camera = None
+        self.side.set_camera(False)
 
     def _start_link(self):
         """The connection to the PhoneDesk phone app."""
@@ -531,8 +535,7 @@ class App(Adw.Application):
         self.companion.on_note(self._note_banner)
         self.companion.on_screenshot(self._screenshot)
         self.companion.on_url(self._open_link)
-        self.companion.on_camera_stopped(lambda reason: self.toast(
-            "Allow the camera for PhoneDesk on the phone" if reason == "permission" else "The phone camera stopped"))
+        self.companion.on_camera_stopped(lambda reason: self.camera and self.camera.stopped(reason))
         self.side.on_camera = self._webcam
         self.companion.on_file(lambda path: self.toast(f"Received {path.name} in Downloads"))
         self.companion.on_clipboard(self._phone_clipboard)
