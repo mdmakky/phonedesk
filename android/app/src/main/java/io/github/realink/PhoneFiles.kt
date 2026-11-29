@@ -49,9 +49,15 @@ class PhoneFiles(private val context: Context) {
             }
             val bytes = if (size < 0) resolver.openInputStream(uri)?.use { it.readBytes() } else null
             if (bytes != null) size = bytes.size.toLong()
-            val id = ByteArray(8).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
-            Bridge.sendNow(msg("file.begin", "id" to id, "name" to Transfers.safeName(name), "size" to size))
             val input = bytes?.inputStream() ?: resolver.openInputStream(uri) ?: return
+            sendStream(name, size, input)
+        }
+
+        /** file.begin / chunks / file.end; forId marks a download the PC asked for. Blocks. */
+        fun sendStream(name: String, size: Long, input: java.io.InputStream, forId: String? = null) {
+            val id = ByteArray(8).also { SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+            Bridge.sendNow(msg("file.begin", "id" to id, "name" to Transfers.safeName(name), "size" to size,
+                "for" to forId))
             input.use {
                 val buffer = ByteArray(Transfers.CHUNK)
                 while (true) {
@@ -106,6 +112,29 @@ class PhoneFiles(private val context: Context) {
         }
     }
 
+    /** All files access: what browsing phone storage from the PC needs. */
+    fun filesAllowed() = android.os.Environment.isExternalStorageManager()
+
+    private val storage get() = android.os.Environment.getExternalStorageDirectory()
+
+    fun listFolder(path: String): JSONObject {
+        val dir = Folders.resolve(storage, path)
+        return when {
+            !filesAllowed() -> msg("files", "path" to path, "items" to JSONArray(), "error" to "access")
+            dir == null || !dir.isDirectory -> msg("files", "path" to path, "items" to JSONArray(), "error" to "missing")
+            else -> msg("files", "path" to path, "items" to Folders.list(dir))
+        }
+    }
+
+    /** Send one file the PC picked. Blocks: call it off the link's reading thread. */
+    fun sendFile(path: String, forId: String) {
+        val file = Folders.resolve(storage, path)?.takeIf { filesAllowed() && it.isFile } ?: run {
+            Bridge.send(msg("files.error", "for" to forId, "error" to "missing"))
+            return
+        }
+        sendStream(file.name, file.length(), file.inputStream(), forId)
+    }
+
     fun photos(count: Int): JSONObject {
         val items = JSONArray()
         if (photosAllowed(context)) {
@@ -150,8 +179,22 @@ class PhoneFiles(private val context: Context) {
         msg("photo.full", "id" to id, "error" to (e.message ?: "could not read the photo"))
     }
 
-    fun fileBegin(id: String, name: String, size: Long) {
+    private val toFolder = mutableMapOf<String, Pair<java.io.File, java.io.OutputStream>>()
+
+    fun fileBegin(id: String, name: String, size: Long, dir: String = "") {
         if (size < 0) return
+        val folder = if (dir.isNotEmpty() && filesAllowed()) Folders.resolve(storage, dir)?.takeIf { it.isDirectory } else null
+        if (folder != null) {  // the PC dropped it into a folder it is browsing
+            val target = generateSequence(0) { it + 1 }.map { n ->
+                val safe = Transfers.safeName(name)
+                java.io.File(folder, if (n == 0) safe else safe.substringBeforeLast('.') + " ($n)" +
+                    (if ('.' in safe) "." + safe.substringAfterLast('.') else ""))
+            }.first { !it.exists() }
+            val part = java.io.File(folder, ".${target.name}.part")
+            toFolder[id] = target to part.outputStream()
+            incoming[id] = Triple(Uri.fromFile(part), toFolder[id]!!.second, Transfers.Progress(size))
+            return
+        }
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, Transfers.safeName(name))
             put(MediaStore.Downloads.IS_PENDING, 1)
@@ -174,6 +217,12 @@ class PhoneFiles(private val context: Context) {
     fun fileEnd(id: String) {
         val (uri, out, progress) = incoming.remove(id) ?: return
         out.close()
+        toFolder.remove(id)?.let { (target, _) ->
+            val part = java.io.File(uri.path ?: return)
+            if (progress.complete) part.renameTo(target) else part.delete()
+            if (progress.complete) notifyReceived(target.name)
+            return
+        }
         if (!progress.complete) {
             resolver.delete(uri, null, null)
             return
@@ -188,7 +237,8 @@ class PhoneFiles(private val context: Context) {
     private fun fail(id: String) {
         val (uri, out, _) = incoming.remove(id) ?: return
         out.close()
-        resolver.delete(uri, null, null)
+        if (toFolder.remove(id) != null) java.io.File(uri.path ?: return).delete()
+        else resolver.delete(uri, null, null)
     }
 
     fun clipboard(text: String) = Handler(Looper.getMainLooper()).post {

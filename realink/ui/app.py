@@ -18,6 +18,7 @@ from ..link.transfer import free_path, safe_name
 from ..engine.phonebook import name_lookup
 from ..engine.messages import is_new_sms
 from .apps_page import AppsPage
+from .files_page import FilesPage
 from .mirror_window import MirrorWindow
 from . import pair_page
 from .calls_page import CallsPage
@@ -64,6 +65,7 @@ class App(Adw.Application):
                 ("tab-messages", ["<Control>2"], lambda: self.tabs["Messages"].set_active(True)),
                 ("tab-photos", ["<Control>3"], lambda: self.tabs["Photos"].set_active(True)),
                 ("tab-apps", ["<Control>4"], lambda: self.tabs["Apps"].set_active(True)),
+                ("tab-files", ["<Control>5"], lambda: self.tabs["Files"].set_active(True)),
                 ("dnd", ["<Control><Shift>d"], lambda: self.side._toggle_dnd()),
                 ("mute", ["<Control><Shift>m"], lambda: self.calls and self.calls._mute()),
                 ("screen", ["<Control>p"], self._mirror),
@@ -172,6 +174,7 @@ class App(Adw.Application):
     def _main_view(self):
         # shortcut: fixed two columns, add a collapsing layout if narrow screens matter
         self.apps = AppsPage(self.toast)
+        self.files = FilesPage(self.toast)
         self.side = SidePanel(self.guard, self._choose, self._reload, self._mirror)
         self.photos = PhotosPage(self.toast)
         self.badge = Gtk.Label(halign=Gtk.Align.END, valign=Gtk.Align.START, visible=False)
@@ -189,7 +192,8 @@ class App(Adw.Application):
         self.calls = calls
         for name, icon, child in (
                 ("Calls", "call-start-symbolic", calls), ("Messages", "mail-unread-symbolic", self.messages),
-                ("Photos", "image-x-generic-symbolic", self.photos), ("Apps", "view-app-grid-symbolic", self.apps)):
+                ("Photos", "image-x-generic-symbolic", self.photos), ("Apps", "view-app-grid-symbolic", self.apps),
+                ("Files", "folder-symbolic", self.files)):
             child = child or Adw.StatusPage(title=name, icon_name=icon, description="Coming in a later version")
             pages.add_named(child, name)
             icon_widget = Gtk.Overlay(child=Gtk.Image(icon_name=icon, margin_end=9, margin_top=5,
@@ -501,6 +505,7 @@ class App(Adw.Application):
         self.companion.on_file(lambda path: self.toast(f"Received {path.name} in Downloads"))
         self.companion.on_clipboard(self._phone_clipboard)
         self.apps.companion, self.apps.show_screen = self.companion, self._mirror
+        self.files.companion = self.companion
         self.companion.on_mirror_stopped(lambda reason: self.mirror_window and self.mirror_window.ended(reason))
         if self.calls:
             self.calls.bluetooth_book = not self.pairing.phones()
@@ -587,7 +592,7 @@ class App(Adw.Application):
                 if self.calls.fetch_phonebook != wanted:
                     self.calls.fetch_phonebook = wanted
                     self.calls.load()
-            for page in (self.apps, self.messages, self.photos):
+            for page in (self.apps, self.messages, self.photos, self.files):
                 page.set_sensitive(own)
             if own:
                 self.photos.load_once()
