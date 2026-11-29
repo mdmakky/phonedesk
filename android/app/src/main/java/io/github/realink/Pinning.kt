@@ -27,10 +27,14 @@ class PinnedTrust(private val fingerprint: String) : X509TrustManager {
 
 class NotThePairedPc : CertificateException("This is not the PC you paired with")
 
-fun openPinned(host: String, port: Int, fingerprint: String, timeoutMs: Int = 8000): SSLSocket {
+/** sendBuffer: for live video, a small buffer (bytes) so a slow Wi-Fi pushes back on us, where old frames
+ *  are dropped, instead of Android queueing seconds of video in the socket. 0 keeps the system default. */
+fun openPinned(host: String, port: Int, fingerprint: String, timeoutMs: Int = 8000, sendBuffer: Int = 0): SSLSocket {
     val context = SSLContext.getInstance("TLS")
     context.init(null, arrayOf(PinnedTrust(fingerprint)), null)
     val plain = Socket()
+    plain.tcpNoDelay = true  // small messages (taps, keys, status) go at once
+    if (sendBuffer > 0) plain.sendBufferSize = sendBuffer
     plain.connect(java.net.InetSocketAddress(host, port), timeoutMs)
     val socket = context.socketFactory.createSocket(plain, host, port, true) as SSLSocket
     socket.soTimeout = 90_000

@@ -14,8 +14,8 @@ from .widgets import Adw, Gtk, label  # noqa: E402
 
 # do-timestamp + sync=false: show each frame as it arrives, the phone's clock is not ours
 PIPELINE = ("appsrc name=src is-live=true do-timestamp=true format=time "
-            "caps=video/x-h264,stream-format=byte-stream,alignment=au ! h264parse ! decodebin ! videoconvert ! "
-            "gtk4paintablesink name=sink sync=false")
+            "caps=video/x-h264,stream-format=byte-stream,alignment=au ! h264parse ! decodebin ! "
+            "queue leaky=downstream max-size-buffers=1 ! videoconvert ! gtk4paintablesink name=sink sync=false")
 MOVE = 10  # px a press may wander and still be a tap
 LONG_MS = 500
 BEZEL = 8  # px of frame around the screen; the window corner is the screen corner plus this
