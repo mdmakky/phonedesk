@@ -88,6 +88,12 @@ class CameraWindow(Adw.Window):
         self.present()
         self._start()
 
+    def ensure_running(self):
+        """The camera button again: restart the camera if the phone stopped it."""
+        self.present()
+        if self.stack.get_visible_child_name() != "preview" and not self.switching:
+            self._start()
+
     def _start(self):
         self.stack.set_visible_child_name("waiting")
         try:

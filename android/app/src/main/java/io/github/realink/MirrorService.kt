@@ -164,15 +164,17 @@ fun pumpVideo(encoder: MediaCodec, link: Link, running: () -> Boolean) {
     }
 }
 
-/** An H.264 encoder fed from a Surface, as the PC's decoder expects it. */
-fun h264Encoder(width: Int, height: Int, fps: Int): MediaCodec {
+/** An H.264 encoder fed from a Surface, as the PC's decoder expects it. repeatStill: resend the last frame
+ *  on a still screen (mirroring); never for the camera, which delivers frames itself and whose repeated
+ *  frames make Qualcomm encoders fail with OMX_ErrorHardware ("CVP metadata not available"). */
+fun h264Encoder(width: Int, height: Int, fps: Int, repeatStill: Boolean = true): MediaCodec {
     val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
         setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
         setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000)
         setInteger(MediaFormat.KEY_FRAME_RATE, fps)
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
-        // a still picture still sends frames, so the PC's idle timeout never fires
-        setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
+        // a still screen still sends frames, so the PC's idle timeout never fires
+        if (repeatStill) setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 100_000L)
     }
     return MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
         configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
