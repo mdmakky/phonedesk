@@ -102,7 +102,7 @@ class CameraService : Service() {
                 "width" to width, "height" to height, "kind" to "camera"))
             if (opened.receive().optString("type") != "video.ok") return
 
-            val encoder = h264Encoder(width, height, fps)
+            val encoder = h264Encoder(width, height, fps, repeatStill = false)
             codec = encoder
             val surface = encoder.createInputSurface()
             encoder.start()
@@ -138,7 +138,7 @@ class CameraService : Service() {
             told = true
         } catch (e: Exception) {
             if (running) why = e.javaClass.simpleName
-            android.util.Log.w("PhoneDesk", "camera ended: ${e.javaClass.simpleName}: ${e.message}")
+            android.util.Log.w("PhoneDesk", "camera ended", e)
         } finally {
             Handler(Looper.getMainLooper()).post { stopSelf() }
         }

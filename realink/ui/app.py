@@ -71,6 +71,7 @@ class App(Adw.Application):
                 ("dnd", ["<Control><Shift>d"], lambda: self.side._toggle_dnd()),
                 ("mute", ["<Control><Shift>m"], lambda: self.calls and self.calls._mute()),
                 ("screen", ["<Control>p"], self._mirror),
+                ("webcam", ["<Control><Shift>c"], self._webcam),
                 ("settings", ["<Control>comma"], self._settings),
                 ("quit", ["<Control>q"], self.quit)):
             action = Gio.SimpleAction.new(name, None)
@@ -491,7 +492,7 @@ class App(Adw.Application):
     def _webcam(self, _on=None):
         """Side panel button: open the phone camera window (preview, back / front, stop)."""
         if self.camera is not None:
-            self.camera.present()
+            self.camera.ensure_running()
             return
         if not self._own():
             self.toast("Your phone is not connected")
