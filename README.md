@@ -11,7 +11,7 @@ Two apps talk directly over your Wi-Fi with an encrypted connection that is pinn
 
     sudo dnf install python3-gobject gtk4 libadwaita qrencode openssl avahi \
         gstreamer1-plugins-base gstreamer1-plugins-bad-free gstreamer1-plugin-gtk4 gstreamer1-plugin-openh264 \
-        bluez-obexd
+        bluez-obexd wl-clipboard
 
 Calls use Bluetooth: pair the phone with the PC in GNOME Settings and allow contact and call history sharing.
 

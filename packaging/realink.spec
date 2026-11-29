@@ -8,7 +8,7 @@ BuildArch:      noarch
 
 Requires:       python3 python3-gobject gtk4 libadwaita qrencode openssl avahi
 Requires:       gstreamer1-plugins-base gstreamer1-plugins-bad-free gstreamer1-plugin-gtk4
-Requires:       gstreamer1-plugin-openh264 bluez-obexd
+Requires:       gstreamer1-plugin-openh264 bluez-obexd wl-clipboard
 
 %description
 Notifications, SMS, calls, photos, files and screen mirroring for an Android
