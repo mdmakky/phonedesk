@@ -1,3 +1,4 @@
+from datetime import datetime
 import subprocess
 import threading
 import time
@@ -7,7 +8,7 @@ from gi.repository import GLib
 from ..engine import audio, phonebook
 from ..engine.bus import Bus, EngineError
 from ..engine.calls import NO_PHONE
-from .state import call_ended, call_status, primary_call, ringing
+from .state import call_ended, call_status, primary_call, ringing, call_time
 from .widgets import Adw, Gtk, button, clear, row
 
 KEYS = (("1", ""), ("2", "ABC"), ("3", "DEF"), ("4", "GHI"), ("5", "JKL"), ("6", "MNO"),
@@ -92,7 +93,7 @@ class CallsPage(Gtk.Box):
         self.append(right)
 
     def _keypad(self):
-        pad = Gtk.Grid(row_spacing=2, column_spacing=2, column_homogeneous=True)
+        pad = Gtk.Grid(row_spacing=8, column_spacing=8, column_homogeneous=True)
         for i, (digit, letters) in enumerate(KEYS):
             face = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=4, margin_bottom=4)
             for css, text in (("digit", digit), ("letters", letters or " ")):
@@ -254,12 +255,14 @@ class CallsPage(Gtk.Box):
         kind.append(Gtk.Label(label=entry.kind or "Call"))
         text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, hexpand=True,
                        valign=Gtk.Align.CENTER)
-        text.append(Gtk.Label(label=name, xalign=0, ellipsize=3))
+        text.append(Gtk.Label(label=name, xalign=0, ellipsize=3, use_markup=False))
         text.append(kind)
         date = Gtk.Label(label=when, valign=Gtk.Align.START)
         date.add_css_class("dim")
         line = Gtk.Box(spacing=16, margin_top=12, margin_bottom=12, margin_start=0, margin_end=20)
-        line.append(Adw.Avatar(size=32, text=name, show_initials=True))
+        # a bare number gets a person icon, not a "+" in a coloured circle
+        known = any(ch.isalpha() for ch in name)
+        line.append(Adw.Avatar(size=32, text=name if known else "", show_initials=known))
         line.append(text)
         line.append(date)
         r = Gtk.ListBoxRow(child=line, activatable=bool(number))
@@ -332,7 +335,7 @@ class CallsPage(Gtk.Box):
             return False  # a newer history replaced this one
         for e in entries[:chunk]:
             number = e.numbers[0] if e.numbers else ""
-            when = e.when.strftime("%d-%m-%Y at %H:%M") if e.when else ""
+            when = call_time(e.when, datetime.now()) if e.when else ""
             self.history.append(self._history_row(e, number, when))
         if entries[chunk:]:
             GLib.idle_add(self._draw_rows, entries[chunk:], generation, chunk)

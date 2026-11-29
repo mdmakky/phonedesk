@@ -59,3 +59,15 @@ class CallViewTest(unittest.TestCase):
         self.assertEqual(call_status("incoming", 0), "Incoming call")
         self.assertEqual(call_status("held", 9), "On hold")
         self.assertEqual(call_status("weird", 0), "Weird")
+
+
+class CallTimeTest(unittest.TestCase):
+    def test_short_relative_times(self):
+        from datetime import datetime
+        from realink.ui.state import call_time
+        now = datetime(2026, 11, 30, 10, 0)
+        self.assertEqual(call_time(datetime(2026, 11, 30, 9, 5), now), "Today 09:05")
+        self.assertEqual(call_time(datetime(2026, 11, 29, 21, 21), now), "Yesterday 21:21")
+        self.assertEqual(call_time(datetime(2026, 11, 26, 8, 0), now), "Thursday")
+        self.assertEqual(call_time(datetime(2026, 11, 2, 8, 0), now), "2 Nov")
+        self.assertEqual(call_time(datetime(2025, 11, 2, 8, 0), now), "2 Nov 2025")
