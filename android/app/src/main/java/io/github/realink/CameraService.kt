@@ -102,7 +102,7 @@ class CameraService : Service() {
                 "width" to width, "height" to height, "kind" to "camera"))
             if (opened.receive().optString("type") != "video.ok") return
 
-            val encoder = h264Encoder(width, height, fps, repeatStill = false)
+            val encoder = h264Encoder(width, height, fps, repeatStill = false, bitrate = 3_000_000)
             codec = encoder
             val surface = encoder.createInputSurface()
             encoder.start()

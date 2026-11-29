@@ -141,36 +141,67 @@ class MirrorService : Service() {
     }
 }
 
-/** Encoder output to the PC's video connection as packets, until running() is false. Shared by screen and camera. */
+/** Encoder output to the PC's video connection, until running() is false. Shared by screen and camera.
+ *  A writer thread sends; the encoder is always drained, so a slow Wi-Fi never stalls the encoder (and the
+ *  camera behind it). When frames pile up, the newest win: delta frames are dropped and a key frame asked for. */
 fun pumpVideo(encoder: MediaCodec, link: Link, running: () -> Boolean) {
     val out = BufferedOutputStream(link.output, 256 * 1024)
+    val queue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(3)
+    val failed = java.util.concurrent.atomic.AtomicBoolean(false)
+    val writer = Thread({
+        try {
+            while (running() && !failed.get()) {
+                val packet = queue.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
+                out.write(packet)
+                out.flush()
+            }
+        } catch (e: Exception) { failed.set(true) }
+    }, "realink-video-send").apply { start() }
     val info = MediaCodec.BufferInfo()
-    while (running()) {
-        val index = encoder.dequeueOutputBuffer(info, 100_000)
-        if (index < 0) continue
-        val buffer = encoder.getOutputBuffer(index)
-        if (buffer != null && info.size > 0) {
-            val bytes = ByteArray(info.size)
-            buffer.position(info.offset)
-            buffer.get(bytes)
-            var kind = 0
-            if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) kind = kind or Mirror.CONFIG
-            if (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0) kind = kind or Mirror.KEY
-            out.write(Mirror.header(bytes.size, info.presentationTimeUs, kind))
-            out.write(bytes)
-            out.flush()
+    var dropping = false
+    try {
+        while (running() && !failed.get()) {
+            val index = encoder.dequeueOutputBuffer(info, 100_000)
+            if (index < 0) continue
+            val buffer = encoder.getOutputBuffer(index)
+            if (buffer != null && info.size > 0) {
+                var kind = 0
+                if (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0) kind = kind or Mirror.CONFIG
+                if (info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0) kind = kind or Mirror.KEY
+                if (Mirror.keep(kind, dropping)) {
+                    val bytes = ByteArray(info.size)
+                    buffer.position(info.offset)
+                    buffer.get(bytes)
+                    val packet = Mirror.header(bytes.size, info.presentationTimeUs, kind) + bytes
+                    if (queue.offer(packet)) {
+                        if (kind and Mirror.KEY != 0) dropping = false
+                    } else if (kind and Mirror.CONFIG != 0) {
+                        queue.put(packet)  // the decoder cannot start without it
+                    } else {
+                        dropping = true
+                        encoder.setParameters(android.os.Bundle().apply {
+                            putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+                        })
+                    }
+                }
+            }
+            encoder.releaseOutputBuffer(index, false)
         }
-        encoder.releaseOutputBuffer(index, false)
+    } finally {
+        writer.join(1000)
     }
+    if (failed.get()) throw java.io.IOException("the PC stopped taking video")
 }
 
 /** An H.264 encoder fed from a Surface, as the PC's decoder expects it. repeatStill: resend the last frame
  *  on a still screen (mirroring); never for the camera, which delivers frames itself and whose repeated
  *  frames make Qualcomm encoders fail with OMX_ErrorHardware ("CVP metadata not available"). */
-fun h264Encoder(width: Int, height: Int, fps: Int, repeatStill: Boolean = true): MediaCodec {
+fun h264Encoder(width: Int, height: Int, fps: Int, repeatStill: Boolean = true, bitrate: Int = 6_000_000): MediaCodec {
     val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
         setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-        setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000)
+        setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+        setInteger(MediaFormat.KEY_PRIORITY, 0)  // realtime
+        setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)  // B frames hold frames back: latency
         setInteger(MediaFormat.KEY_FRAME_RATE, fps)
         setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
         // a still screen still sends frames, so the PC's idle timeout never fires
