@@ -135,6 +135,14 @@ class ServerTest(unittest.TestCase):
         body = b"\x00\x00\x00\x01\x67"
         v.sock.sendall(struct.pack(">IQB", 9 + len(body), 42, 1) + body)
         self.assertEqual(self.video.get(timeout=5), ("p1", [(42, 1, body)]))
+        # the PC acknowledges frames, so the phone never has more than a couple in flight
+        self.assertEqual(struct.unpack(">I", v.sock.recv(4))[0], 1)
+        v.sock.sendall(struct.pack(">IQB", 9 + len(body), 43, 0) + body + struct.pack(">IQB", 9 + len(body), 44, 0) + body)
+        self.video.get(timeout=5)
+        acked = 0
+        while acked < 3:
+            acked = struct.unpack(">I", v.sock.recv(4))[0]
+        self.assertEqual(acked, 3)
         v.close()
         self.assertEqual(self.video.get(timeout=5), ("p1", None))
         self.assertEqual(self.server.connected(), set())  # a video link is not the phone's main link

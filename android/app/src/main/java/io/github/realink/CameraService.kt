@@ -98,7 +98,7 @@ class CameraService : Service() {
             val (width, height) = Mirror.cameraSize(map.getOutputSizes(MediaCodec::class.java).map { it.width to it.height }, max)
                 ?: (1280 to 720)
 
-            val opened = Link(openPinned(host, port, store.fingerprint ?: return, sendBuffer = 64 * 1024))
+            val opened = Link(openPinned(host, port, store.fingerprint ?: return, sendBuffer = 128 * 1024))
             link = opened
             opened.send(msg("video.hello", "token" to store.token, "id" to store.phoneId,
                 "width" to width, "height" to height, "kind" to "camera"))
@@ -134,7 +134,7 @@ class CameraService : Service() {
                 }
                 override fun onConfigureFailed(session: CameraCaptureSession) { why = "configure failed"; running = false }
             }, handler)
-            pumpVideo(encoder, opened) { running }
+            pumpVideo(encoder, opened, 3_000_000) { running }
         } catch (e: SecurityException) {
             Bridge.send(msg("camera.stopped", "reason" to "permission"))
             told = true

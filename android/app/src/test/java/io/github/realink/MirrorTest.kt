@@ -35,4 +35,20 @@ class MirrorTest {
         assertEquals(true, Mirror.keep(Mirror.KEY, dropping = true))
         assertEquals(true, Mirror.keep(Mirror.CONFIG, dropping = true))
     }
+
+    @Test fun bitrateFollowsTheWifi() {
+        val rate = Bitrate(3_000_000)
+        assertEquals(2_100_000, rate.lower(1_000))
+        assertEquals(null, rate.lower(1_200))          // not twice within half a second
+        assertEquals(1_470_000, rate.lower(1_600))
+        assertEquals(null, rate.raise(3_000))          // two clean seconds first
+        assertEquals(1_690_499, rate.raise(3_700))     // 1.47 M x 1.15, truncated
+        repeat(20) { rate.lower(10_000L + it * 600) }
+        assertEquals(800_000, rate.current)            // never below the floor
+    }
+
+    @Test fun framesInFlightSurviveCounterWrap() {
+        assertEquals(2, Mirror.inFlight(5, 3))
+        assertEquals(2, Mirror.inFlight(Int.MIN_VALUE + 1, Int.MAX_VALUE))  // sent wrapped, acked not yet
+    }
 }
