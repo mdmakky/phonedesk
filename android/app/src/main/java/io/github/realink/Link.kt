@@ -12,7 +12,7 @@ interface Sender {
 
 /** One open connection to the PC. Writes are thread-safe. */
 class Link(private val socket: SSLSocket) : Sender {
-    private val input: InputStream = socket.inputStream
+    val input: InputStream = socket.inputStream  // the video link reads frame acknowledgements here
     val output: OutputStream = socket.outputStream  // the video link writes raw packets here
     private val reader = Frames.Reader()
     private val pending = ArrayDeque<JSONObject>()

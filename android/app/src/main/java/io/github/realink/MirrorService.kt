@@ -101,7 +101,7 @@ class MirrorService : Service() {
             getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY).getRealMetrics(metrics)
             val (width, height) = Mirror.scaled(metrics.widthPixels, metrics.heightPixels, max)
 
-            val opened = Link(openPinned(host, port, store.fingerprint ?: return, sendBuffer = 64 * 1024))
+            val opened = Link(openPinned(host, port, store.fingerprint ?: return, sendBuffer = 128 * 1024))
             link = opened
             opened.send(msg("video.hello", "token" to store.token, "id" to store.phoneId,
                 "width" to width, "height" to height))
@@ -114,7 +114,7 @@ class MirrorService : Service() {
             display = projection.createVirtualDisplay("PhoneDesk", width, height, metrics.densityDpi,
                 DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, surface, null, null)
 
-            pumpVideo(encoder, opened) { running }
+            pumpVideo(encoder, opened, 3_000_000) { running }
         } catch (e: Exception) {
             // PC closed the window, Wi-Fi dropped, or the encoder failed: end the same way
             android.util.Log.w("PhoneDesk", "screen sharing ended: ${e.javaClass.simpleName}: ${e.message}")
@@ -147,24 +147,39 @@ class MirrorService : Service() {
 /** Encoder output to the PC's video connection, until running() is false. Shared by screen and camera.
  *  A writer thread sends; the encoder is always drained, so a slow Wi-Fi never stalls the encoder (and the
  *  camera behind it). When frames pile up, the newest win: delta frames are dropped and a key frame asked for. */
-fun pumpVideo(encoder: MediaCodec, link: Link, running: () -> Boolean) {
+fun pumpVideo(encoder: MediaCodec, link: Link, bitrate: Int, running: () -> Boolean) {
     val out = BufferedOutputStream(link.output, 256 * 1024)
     val queue = java.util.concurrent.ArrayBlockingQueue<ByteArray>(3)
     val failed = java.util.concurrent.atomic.AtomicBoolean(false)
+    // the PC acknowledges each frame; at most two may be on the way, so a stalled Wi-Fi drops frames
+    // here (the queue fills, the encoder loop skips to the next key frame) instead of piling up seconds
+    val acked = java.util.concurrent.atomic.AtomicInteger(0)
+    Thread({
+        try {
+            val acks = java.io.DataInputStream(link.input)
+            while (running() && !failed.get()) acked.set(acks.readInt())
+        } catch (e: Exception) { if (running()) failed.set(true) }
+    }, "realink-video-acks").apply { isDaemon = true; start() }
     val writer = Thread({
+        var sent = 0
         try {
             while (running() && !failed.get()) {
                 val packet = queue.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS) ?: continue
+                while (Mirror.inFlight(sent, acked.get()) >= 2 && running() && !failed.get()) Thread.sleep(2)
                 out.write(packet)
                 out.flush()
+                sent++
             }
         } catch (e: Exception) { failed.set(true) }
     }, "realink-video-send").apply { start() }
     val info = MediaCodec.BufferInfo()
+    val rate = Bitrate(bitrate)
     var dropping = false
+    var askedKey = 0L
     try {
         while (running() && !failed.get()) {
             val index = encoder.dequeueOutputBuffer(info, 100_000)
+            val now = System.currentTimeMillis()
             if (index < 0) continue
             val buffer = encoder.getOutputBuffer(index)
             if (buffer != null && info.size > 0) {
@@ -176,18 +191,24 @@ fun pumpVideo(encoder: MediaCodec, link: Link, running: () -> Boolean) {
                     buffer.position(info.offset)
                     buffer.get(bytes)
                     val packet = Mirror.header(bytes.size, info.presentationTimeUs, kind) + bytes
-                    if (queue.offer(packet)) {
+                    if (kind and (Mirror.KEY or Mirror.CONFIG) != 0) {
+                        // newest wins: a key frame replaces whatever stale frames still wait
+                        if (kind and Mirror.CONFIG == 0) queue.clear()
+                        queue.put(packet)
                         if (kind and Mirror.KEY != 0) dropping = false
-                    } else if (kind and Mirror.CONFIG != 0) {
-                        queue.put(packet)  // the decoder cannot start without it
-                    } else {
+                    } else if (!queue.offer(packet)) {
                         dropping = true
-                        encoder.setParameters(android.os.Bundle().apply {
-                            putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
-                        })
+                        rate.lower(now)?.let { setBitrate(encoder, it) }
+                        if (now - askedKey > 1000) {  // one request a second: key frames are big
+                            askedKey = now
+                            encoder.setParameters(android.os.Bundle().apply {
+                                putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+                            })
+                        }
                     }
                 }
             }
+            if (!dropping) rate.raise(now)?.let { setBitrate(encoder, it) }
             encoder.releaseOutputBuffer(index, false)
         }
     } finally {
@@ -195,6 +216,10 @@ fun pumpVideo(encoder: MediaCodec, link: Link, running: () -> Boolean) {
     }
     if (failed.get()) throw java.io.IOException("the PC stopped taking video")
 }
+
+private fun setBitrate(encoder: MediaCodec, bps: Int) = try {
+    encoder.setParameters(android.os.Bundle().apply { putInt(MediaCodec.PARAMETER_KEY_VIDEO_BITRATE, bps) })
+} catch (e: Exception) {}
 
 /** An H.264 encoder fed from a Surface, as the PC's decoder expects it. repeatStill: resend the last frame
  *  on a still screen (mirroring); never for the camera, which delivers frames itself and whose repeated

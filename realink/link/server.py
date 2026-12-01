@@ -1,5 +1,6 @@
 """TLS server the phone connects to. One thread per connection; events go to on_event."""
 import logging
+import struct
 import socket
 import ssl
 import threading
@@ -158,7 +159,7 @@ class LinkServer:
     def _video(self, conn, phone, leftover):
         """After video.ok the connection carries only binary packets, until it closes.
         The phone repeats the last frame on a still screen, so the idle timeout still holds."""
-        reader = VideoReader()
+        reader, received = VideoReader(), 0
         log.info("screen video from %s", phone["name"])
         try:
             data = leftover
@@ -167,6 +168,10 @@ class LinkServer:
                     packets = reader.feed(data)
                     if packets:
                         self.on_video(phone["id"], packets)
+                        # frames received so far: the phone keeps at most two unacknowledged, so a
+                        # stalled Wi-Fi costs frames, not seconds of delay
+                        received += len(packets)
+                        conn.sendall(struct.pack(">I", received & 0xFFFFFFFF))
                 data = conn.recv(262144)
                 if not data:
                     break
