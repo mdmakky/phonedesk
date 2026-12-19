@@ -647,12 +647,13 @@ def send_files(companion, paths, folder=""):
     """Blocks while sending: call it off the UI thread. folder: a phone folder from the Files tab,
     or "" for the phone's Downloads."""
     for path in map(Path, paths):
-        data = path.read_bytes()  # shortcut: whole file in memory, stream it if multi-GB files matter
         tid = new_id()
-        begin = {"type": "file.begin", "id": tid, "name": path.name, "size": len(data)}
-        companion.send({**begin, "dir": folder} if folder else begin)
-        for message in chunks(data, tid, CHUNK):
-            companion.send(message)
+        with path.open("rb") as f:
+            begin = {"type": "file.begin", "id": tid, "name": path.name, "size": path.stat().st_size}
+            companion.send({**begin, "dir": folder} if folder else begin)
+            while block := f.read(CHUNK):
+                for message in chunks(block, tid):
+                    companion.send(message)
         companion.send({"type": "file.end", "id": tid})
 
 

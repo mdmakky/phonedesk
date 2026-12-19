@@ -20,6 +20,14 @@ Calls use Bluetooth: pair the phone with the PC in GNOME Settings and allow cont
     python3 -m realink
     ./install.sh      # adds PhoneDesk and its icon to the app launcher
 
+## Send to the phone
+
+- In Files, right-click files and choose **Send to phone**. This needs `nautilus-python` (`sudo dnf install nautilus-python`); restart Files once with `nautilus -q` after installing. If the phone is away, PhoneDesk sends when it connects.
+- Drop files on the PhoneDesk window, or use **⋮ › Send files to phone**.
+- **⋮ › Send clipboard to phone** sends copied text, a copied picture or copied files.
+
+Files land in the phone's Downloads; drop them on the Files tab to choose a folder.
+
 Closing the window keeps PhoneDesk running so incoming calls and messages can alert you. Quit from the ⋮ menu. **Settings** has start at login, theme, accent colour, message alerts and linked phones.
 
 ## Phone app

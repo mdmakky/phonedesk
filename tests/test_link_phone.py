@@ -263,6 +263,25 @@ class FilesAndClipboardTest(unittest.TestCase):
         self.assertEqual(server.sent[0][1]["name"], "a b.txt")
         self.assertEqual(server.sent[0][1]["size"], 5)
 
+    def test_big_files_are_streamed_not_loaded_whole(self):
+        from unittest import mock
+        from realink.engine.phone import send_files
+        from realink.link.transfer import CHUNK
+        server = FakeServer()
+        server.up.add("p1")
+        c = Companion(server)
+        c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        data = b"a" * CHUNK + b"tail"
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d, "video.mp4")
+            f.write_bytes(data)
+            with mock.patch.object(Path, "read_bytes", side_effect=AssertionError("loaded whole")):
+                send_files(c, [f])
+        sent = [m for _, m in server.sent]
+        self.assertEqual([m["type"] for m in sent], ["file.begin", "file.chunk", "file.chunk", "file.end"])
+        self.assertEqual(sent[0]["size"], len(data))
+        self.assertEqual(b"".join(base64.b64decode(m["data"]) for m in sent[1:3]), data)
+
     def test_incoming_file_and_clipboard_reach_callbacks(self):
         server = FakeServer()
         c = Companion(server)

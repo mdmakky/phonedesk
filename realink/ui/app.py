@@ -1,6 +1,7 @@
 import logging
 import shutil
 import subprocess
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -35,7 +36,8 @@ from .widgets import Adw, Gtk
 
 class App(Adw.Application):
     def __init__(self, background=False, open_app=None):
-        super().__init__(application_id="io.github.realink")
+        super().__init__(application_id="io.github.realink", flags=Gio.ApplicationFlags.HANDLES_OPEN)
+        self.wanted_files = []  # files "Send to phone" gave us, sent once the phone connects
         self.wanted_app = open_app  # a phone app a desktop launcher asked for, opened once the phone connects
         self.start_hidden, self.name_of = background, lambda number: number
         self.started_ms, self.alerted = int(time.time() * 1000), set()
@@ -44,16 +46,31 @@ class App(Adw.Application):
         self.pending = False
 
     def do_activate(self):
-        hidden = False
-        if self.window is None:
-            self._build()
-            self._actions()
-            self.window.set_hide_on_close(True)  # keep watching for calls
-            self.hold()
-            hidden = self.start_hidden
+        hidden = self._ensure_built() and self.start_hidden
         if not hidden:
             self.window.present()
         self.refresh()
+
+    def _ensure_built(self):
+        """True when this call built the window."""
+        if self.window is not None:
+            return False
+        self._build()
+        self._actions()
+        self.window.set_hide_on_close(True)  # keep watching for calls
+        self.hold()
+        return True
+
+    def do_open(self, files, _n_files, _hint):
+        """Files from "Send to phone" in the file manager; the window stays where it is."""
+        self._ensure_built()
+        self.wanted_files += files
+        self.refresh()  # sends them when the phone is connected
+        if self.wanted_files:
+            if self.phone is None:
+                self.window.present()  # nothing paired yet: show how to link a phone
+            else:
+                self._say("Sending when your phone connects")
 
     def _actions(self):
         for name, handler in (("answer", lambda p: self.guard(self.calls.calls.answer, p)),
@@ -231,7 +248,7 @@ class App(Adw.Application):
         menu.add_css_class("flat")
         choices = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         popover = Gtk.Popover(child=choices)
-        for text, action in (("Send clipboard text to phone", self._clipboard),
+        for text, action in (("Send clipboard to phone", self._clipboard),
                              ("Send files to phone", self._choose), ("Refresh", self._reload)):
             item = Gtk.Button(child=Gtk.Label(label=text, xalign=0))
             item.add_css_class("flat")
@@ -623,6 +640,15 @@ class App(Adw.Application):
     def toast(self, text):
         self.toasts.add_toast(Adw.Toast(title=GLib.markup_escape_text(text)))
 
+    def _say(self, text):
+        """A toast, or a desktop notification while the window is not in front."""
+        if self.window.is_active():
+            self.toast(text)
+            return
+        note = Gio.Notification.new(text)
+        note.set_default_action("app.show")
+        self.send_notification("sending", note)
+
     def guard(self, action, *args):
         try:
             action(*args)
@@ -662,9 +688,13 @@ class App(Adw.Application):
                 self.photos.load_once()
                 if self.wanted_app:
                     self._open_phone_app(self.wanted_app)
+                if self.wanted_files:
+                    files, self.wanted_files = self.wanted_files, []
+                    self._send(files)
         return False
 
-    def _send(self, files):
+    def _send(self, files, then=lambda: None):
+        """then: runs off the UI thread when the transfer is over, sent or not."""
         if not self._own():
             self.toast("Your phone is not connected")
             return False
@@ -675,11 +705,14 @@ class App(Adw.Application):
         def work():
             try:
                 send_files(self.companion, paths)
-                GLib.idle_add(lambda: self.toast(f"Sent {len(paths)} file(s)") and False)
+                result = f"Sent {len(paths)} file(s)"
             except (EngineError, OSError) as e:
-                GLib.idle_add(lambda: self.toast(f"Could not send: {e}") and False)
+                result = f"Could not send: {e}"
+            finally:
+                then()
+            GLib.idle_add(lambda: self._say(result) and False)
         threading.Thread(target=work, daemon=True).start()
-        self.toast(f"Sending {len(paths)} file(s)")
+        self._say(f"Sending {len(paths)} file(s)")
         return True
 
     def _choose(self):
@@ -691,19 +724,38 @@ class App(Adw.Application):
         Gtk.FileDialog().open_multiple(self.window, None, done)
 
     def _clipboard(self):
+        """Copied files, text or a picture. Text wins over a picture: spreadsheets offer both."""
+        if not self._own():
+            self.toast("Your phone is not connected")
+            return
         clipboard = self.window.get_clipboard()
+        formats = clipboard.get_formats().union_deserialize_gtypes()
+        kind = next((k for k in (Gdk.FileList, str, Gdk.Texture) if formats.contain_gtype(k)), None)
+        if kind is None:
+            self.toast("The clipboard has nothing to send")
+            return
 
         def done(_c, result):
             try:
-                text = clipboard.read_text_finish(result)
-            except GLib.Error:
-                text = None
-            if not text:
-                self.toast("Clipboard has no text")
+                value = clipboard.read_value_finish(result)
+            except GLib.Error as e:
+                self.toast(f"Could not read the clipboard: {e.message}")
                 return
-            if not self._own():
-                self.toast("Your phone is not connected")
-                return
-            self.guard(send_clipboard, self.companion, text)
-            self.toast("Clipboard text sent")
-        clipboard.read_text_async(None, done)
+            if kind is Gdk.FileList:
+                self._send(value.get_files())
+            elif kind is Gdk.Texture:
+                self._send_picture(value)
+            elif value:
+                self.guard(send_clipboard, self.companion, value)
+                self.toast("Clipboard text sent")
+        clipboard.read_value_async(kind, GLib.PRIORITY_DEFAULT, None, done)
+
+    def _send_picture(self, texture):
+        folder = Path(tempfile.mkdtemp(prefix="phonedesk-"))
+        path = folder / time.strftime("Clipboard %Y-%m-%d %H-%M-%S.png")
+
+        def clean():
+            shutil.rmtree(folder, ignore_errors=True)
+        if not texture.save_to_png(str(path)) or not self._send([Gio.File.new_for_path(str(path))], clean):
+            clean()
+            self.toast("Could not send the picture")
