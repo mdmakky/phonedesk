@@ -111,7 +111,7 @@ window.mirror .mirror-title { font-size: 17px; font-weight: 600; letter-spacing:
 window.mirror .mirror-detail { font-size: 14px; color: rgba(245, 245, 247, .64); }
 window.mirror button.pill { background: rgba(255, 255, 255, .12); color: #f5f5f7; padding: 8px 22px; }
 window.mirror button.pill:hover { background: rgba(255, 255, 255, .18); }
-window.mirror .mirror-bar { background: rgba(30, 30, 33, .88); border-radius: 999px; padding: 4px;
+window.mirror .mirror-bar { background: rgba(255, 255, 255, .06); border-radius: 999px; padding: 8px 0;
   border: 1px solid rgba(255, 255, 255, .08); box-shadow: 0 8px 24px rgba(0, 0, 0, .4); }
 window.mirror .mirror-bar button { min-width: 34px; min-height: 34px; border-radius: 999px; padding: 0;
   background: none; color: #f5f5f7; box-shadow: none; }

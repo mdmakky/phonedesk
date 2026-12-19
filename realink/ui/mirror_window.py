@@ -19,6 +19,7 @@ PIPELINE = ("appsrc name=src is-live=true do-timestamp=true format=time "
 MOVE = 10  # px a press may wander and still be a tap
 LONG_MS = 500
 BEZEL = 8  # px of frame around the screen; the window corner is the screen corner plus this
+RAIL = 52  # px of the button rail beside the screen
 KEYS = {Gdk.KEY_BackSpace: "backspace", Gdk.KEY_Return: "enter", Gdk.KEY_KP_Enter: "enter", Gdk.KEY_Escape: "back"}
 
 
@@ -37,7 +38,7 @@ def top_pull(y_from, y_to):
 def window_size(width, height, screen_height):
     """Phone-shaped window: 82 % of the monitor height at most, never taller than 900 px."""
     tall = min(900, int(screen_height * 0.82)) - 2 * BEZEL
-    return round(tall * width / height) + 2 * BEZEL, tall + 2 * BEZEL
+    return round(tall * width / height) + 2 * BEZEL + RAIL, tall + 2 * BEZEL
 
 
 class MirrorWindow(Adw.Window):
@@ -79,8 +80,10 @@ class MirrorWindow(Adw.Window):
         screen.set_overflow(Gtk.Overflow.HIDDEN)  # rounds the video's corners like the phone's glass
         screen.append(self.stack)
 
-        bar = Gtk.Box(spacing=2, halign=Gtk.Align.CENTER, valign=Gtk.Align.START, margin_top=BEZEL + 10)
-        bar.add_css_class("mirror-bar")
+        # phone buttons in a rail beside the screen, never over it; dragging the rail moves the window
+        rail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, width_request=RAIL,
+                       margin_top=BEZEL + 6, margin_bottom=BEZEL + 6, margin_end=BEZEL)
+        rail.add_css_class("mirror-bar")
         for icon, tip, action in (("go-previous-symbolic", "Back", lambda: self._send(self.companion.key, "back")),
                                   ("go-home-symbolic", "Home", lambda: self._send(self.companion.key, "home")),
                                   ("view-app-grid-symbolic", "Recent apps",
@@ -90,24 +93,18 @@ class MirrorWindow(Adw.Window):
                                   (None, None, None),
                                   ("window-close-symbolic", "Close", self.close)):
             if icon is None:
-                bar.append(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL, margin_top=8, margin_bottom=8))
+                rail.append(Gtk.Box(vexpand=True))  # Close sits apart, at the bottom
                 continue
-            button = Gtk.Button(icon_name=icon, tooltip_text=tip)
+            button = Gtk.Button(icon_name=icon, tooltip_text=tip, halign=Gtk.Align.CENTER)
             button.update_property([Gtk.AccessibleProperty.LABEL], [tip])
             button.connect("clicked", lambda _b, a=action: a())
-            bar.append(button)
-        self.bar = Gtk.Revealer(child=bar, transition_type=Gtk.RevealerTransitionType.CROSSFADE,
-                                transition_duration=180, halign=Gtk.Align.CENTER, valign=Gtk.Align.START,
-                                reveal_child=True)
+            rail.append(button)
 
-        overlay = Gtk.Overlay(child=screen)
-        overlay.add_overlay(self.bar)
-        self.set_content(Gtk.WindowHandle(child=overlay))  # drag the bezel to move the window
+        body = Gtk.Box()
+        body.append(screen)
+        body.append(Gtk.WindowHandle(child=rail))
+        self.set_content(body)
 
-        hover = Gtk.EventControllerMotion()
-        hover.connect("enter", lambda *_: self.bar.set_reveal_child(True))
-        hover.connect("leave", lambda *_: self.bar.set_reveal_child(not self.size))
-        self.add_controller(hover)
         drag = Gtk.GestureDrag(button=Gdk.BUTTON_PRIMARY)
         drag.connect("drag-begin", self._begin)
         drag.connect("drag-end", self._end)
@@ -144,7 +141,6 @@ class MirrorWindow(Adw.Window):
         self.spinner.set_visible(busy)
         self.again.set_visible(again)
         self.stack.set_visible_child_name("notice")
-        self.bar.set_reveal_child(True)
 
     # video thread
     def feed(self, item):
@@ -161,7 +157,6 @@ class MirrorWindow(Adw.Window):
         monitor = self.get_display().get_monitor_at_surface(self.get_surface()) if self.get_surface() else None
         self.set_default_size(*window_size(width, height, monitor.get_geometry().height if monitor else 1080))
         self.stack.set_visible_child_name("screen")
-        self.bar.set_reveal_child(False)
         self.picture.grab_focus()
         return False
 
@@ -185,7 +180,8 @@ class MirrorWindow(Adw.Window):
             return None
         return to_phone(x, y, self.picture.get_width(), self.picture.get_height(), *self.size)
 
-    def _begin(self, _gesture, x, y):
+    def _begin(self, gesture, x, y):
+        gesture.set_state(Gtk.EventSequenceState.CLAIMED)  # every press on the screen belongs to the phone
         self.start = (x, y, time.monotonic())
         self.picture.grab_focus()
 
