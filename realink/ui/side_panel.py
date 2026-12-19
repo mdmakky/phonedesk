@@ -43,8 +43,14 @@ class SidePanel(Gtk.Box):
             info.append(w)
         art = Gtk.Box(valign=Gtk.Align.CENTER)
         art.add_css_class("phone-art")
+        # as in the reference app: the phone picture opens the phone's screen
+        open_screen = Gtk.Button(child=art, valign=Gtk.Align.CENTER, tooltip_text="Open phone screen")
+        open_screen.add_css_class("phone-art-button")
+        open_screen.update_property([Gtk.AccessibleProperty.LABEL], ["Open phone screen"])
+        open_screen.connect("clicked", lambda _b: self.mirror_screen())
+        open_screen.set_cursor_from_name("pointer")
         phone = Gtk.Box(spacing=16, margin_start=4)
-        phone.append(art)
+        phone.append(open_screen)
         phone.append(info)
         self.stats = stats
 

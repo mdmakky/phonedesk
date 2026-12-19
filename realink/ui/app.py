@@ -500,10 +500,18 @@ class App(Adw.Application):
         if not self._own():
             self.toast("Your phone is not connected")
             return
-        self.camera = CameraWindow(self.companion, self.settings["camera"], self._camera_facing, self._camera_closed)
+        self.camera = CameraWindow(self.companion, self.settings["camera"], self._camera_facing, self._camera_closed,
+                                   self.settings["camera_preview"], self._camera_preview)
         self.camera.set_application(self)
         self.side.set_camera(True)
         self.camera.open()
+
+    def _camera_preview(self, on):
+        self._apply_settings({**self.settings, "camera_preview": on})
+        try:
+            settings.save(self.settings)
+        except OSError:
+            pass  # the choice still holds for this session
 
     def _camera_facing(self, facing):
         self._apply_settings({**self.settings, "camera": facing})

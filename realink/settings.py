@@ -5,7 +5,7 @@ from pathlib import Path
 
 ACCENTS = {"system": None, "coral": "#e5645a", "blue": "#0071e3", "green": "#2e8b57"}
 THEMES = ("system", "light", "dark")
-DEFAULTS = {"accent": "system", "sms_alerts": True, "note_alerts": True, "theme": "system", "muted": {}, "favourites": [], "phone": None, "camera": "back"}
+DEFAULTS = {"accent": "system", "sms_alerts": True, "note_alerts": True, "theme": "system", "muted": {}, "favourites": [], "phone": None, "camera": "back", "camera_preview": True}
 
 
 def _path():
@@ -31,7 +31,7 @@ def load(path=None):
             values["camera"] = stored["camera"]
         if isinstance(stored.get("phone"), str):
             values["phone"] = stored["phone"]  # the phone picked in Settings › My Devices
-        for key in ("sms_alerts", "note_alerts"):
+        for key in ("sms_alerts", "note_alerts", "camera_preview"):
             if isinstance(stored.get(key), bool):
                 values[key] = stored[key]
     except (OSError, ValueError, AttributeError):

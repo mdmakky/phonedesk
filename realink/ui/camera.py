@@ -14,7 +14,7 @@ from .widgets import Adw, Gtk, label  # noqa: E402
 LABEL = "PhoneDesk camera"
 DECODE = ("appsrc name=src is-live=true do-timestamp=true format=time "
           "caps=video/x-h264,stream-format=byte-stream,alignment=au ! h264parse ! decodebin ! videoconvert ! tee name=t "
-          "t. ! queue leaky=downstream max-size-buffers=2 ! videoconvert ! gtk4paintablesink name=preview sync=false ")
+          "t. ! queue leaky=downstream max-size-buffers=2 ! valve name=gate ! videoconvert ! gtk4paintablesink name=preview sync=false ")
 # video apps (Firefox, Meet) refuse a camera whose format has no fixed frame rate; the decoder says 0/1
 PIPEWIRE = "t. ! queue leaky=downstream max-size-buffers=2 ! videorate ! video/x-raw,format=I420,framerate=30/1 ! pipewiresink sync=false name=camera mode=provide client-name=PhoneDesk"
 # a v4l2loopback device every app sees as a plain webcam, made with card_label="PhoneDesk camera"
@@ -35,10 +35,11 @@ FACES = ("back", "front")
 
 
 class CameraWindow(Adw.Window):
-    def __init__(self, companion, facing, on_facing, on_closed):
+    def __init__(self, companion, facing, on_facing, on_closed, preview=True, on_preview=lambda _on: None):
         super().__init__(title="Phone camera", default_width=560, default_height=440)
         self.companion, self.on_facing, self.on_closed = companion, on_facing, on_closed
         self.facing, self.switching = facing, None
+        self.live = False  # the phone is sending camera video
         Gst.init(None)
         device = loopback_device()
         # one camera only: with the loopback device present, PipeWire already lists it, so no second node
@@ -46,6 +47,7 @@ class CameraWindow(Adw.Window):
         self.src = self.pipeline.get_by_name("src")
         if not device:
             self.pipeline.get_by_name("camera").set_property("stream-properties", Gst.Structure.from_string(PROPS)[0])
+        self.pipeline.get_by_name("gate").set_property("drop", not preview)
 
         self.picture = Gtk.Picture(paintable=self.pipeline.get_by_name("preview").get_property("paintable"),
                                    content_fit=Gtk.ContentFit.CONTAIN, can_shrink=True, hexpand=True, vexpand=True)
@@ -62,17 +64,27 @@ class CameraWindow(Adw.Window):
         frame.append(self.stack)
 
         self.lens = Adw.ToggleGroup()
-        for name, text in zip(FACES, ("Back camera", "Front camera")):
+        for name, text in zip(FACES, ("Back", "Front")):
             self.lens.add(Adw.Toggle(name=name, label=text))
         self.lens.set_active_name(facing)
         self.lens.connect("notify::active-name", lambda g, _p: self._switch(g.get_active_name()))
+        # preview off: the webcam keeps running for video apps, the window stops decoding its copy
+        self.hidden = Adw.StatusPage(icon_name="camera-hidden-symbolic", title="Preview off",
+                                     description="Video apps still get the phone camera.")
+        self.hidden.add_css_class("compact")
+        self.stack.add_named(self.hidden, "hidden")
+        self.show_preview = Gtk.Switch(active=preview, valign=Gtk.Align.CENTER, tooltip_text="Show the preview")
+        self.show_preview.update_property([Gtk.AccessibleProperty.LABEL], ["Show the preview"])
+        self.show_preview.connect("notify::active", lambda sw, _p: (on_preview(sw.get_active()), self._shown()))
+        preview_label = label("dim", "Preview")
+        preview_label.set_hexpand(False)
         hint = label("dim", "In your video app, pick “PhoneDesk camera”.")
         hint.set_hexpand(True)
         stop = Gtk.Button(label="Stop")
         stop.add_css_class("destructive-action")
         stop.connect("clicked", lambda _b: self.close())
         bottom = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=10, margin_bottom=12)
-        for w in (self.lens, hint, stop):
+        for w in (self.lens, hint, preview_label, self.show_preview, stop):
             bottom.append(w)
 
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -91,8 +103,16 @@ class CameraWindow(Adw.Window):
     def ensure_running(self):
         """The camera button again: restart the camera if the phone stopped it."""
         self.present()
-        if self.stack.get_visible_child_name() != "preview" and not self.switching:
+        if not self.live and not self.switching:
             self._start()
+
+    def _shown(self):
+        """Preview or its placeholder, while the camera runs."""
+        on = self.show_preview.get_active()
+        self.pipeline and self.pipeline.get_by_name("gate").set_property("drop", not on)
+        if self.live:
+            self.stack.set_visible_child_name("preview" if on else "hidden")
+        return False
 
     def _start(self):
         self.stack.set_visible_child_name("waiting")
@@ -119,12 +139,14 @@ class CameraWindow(Adw.Window):
         if item is None:
             GLib.idle_add(self._ended)
         elif isinstance(item, dict):
-            GLib.idle_add(self.stack.set_visible_child_name, "preview")
+            self.live = True
+            GLib.idle_add(self._shown)
         else:
             for _pts, _flags, data in item:
                 self.src.emit("push-buffer", Gst.Buffer.new_wrapped(data))
 
     def _ended(self):
+        self.live = False
         if self.pipeline is None:
             return False
         if self.switching:
