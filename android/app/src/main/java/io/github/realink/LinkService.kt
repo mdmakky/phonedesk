@@ -193,7 +193,7 @@ class LinkService : Service() {
                     "camera.start" -> CameraService.ask(this, message.optString("facing", "back"),
                         message.optInt("max", 1280), message.optInt("fps", 30))
                     "camera.stop" -> CameraService.stop(this)
-                    "input.tap", "input.long", "input.swipe", "input.key", "input.text" ->
+                    "input.tap", "input.long", "input.swipe", "input.key", "input.text", "input.touch" ->
                         RealinkAccessibility.instance?.handle(message)
                     "apps.request" -> opened.send(Apps.list(this))
                     "app.open" -> Apps.open(this, message.optString("package"))

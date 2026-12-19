@@ -79,9 +79,14 @@ class RealinkAccessibility : AccessibilityService() {
         next = null
         val done = object : GestureResultCallback() {
             override fun onCompleted(d: GestureDescription?) = after()
-            override fun onCancelled(d: GestureDescription?) { held = null; next = null; busy = false }
+            override fun onCancelled(d: GestureDescription?) {
+                android.util.Log.w("PhoneDesk", "touch $phase cancelled by Android")
+                held = null; next = null; busy = false
+            }
         }
-        if (!dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), done, null)) {
+        val ok = try { dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), done, null) }
+                 catch (e: Exception) { android.util.Log.w("PhoneDesk", "touch $phase refused", e); false }
+        if (!ok) {
             held = null; busy = false
         }
     }
