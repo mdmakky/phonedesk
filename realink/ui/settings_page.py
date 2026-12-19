@@ -8,7 +8,7 @@ SECTIONS = (("General", "preferences-system-symbolic"),
             ("Features", "view-grid-symbolic"),
             ("My Devices", "phone-symbolic"),
             ("About", "help-about-symbolic"))
-VERSION = "0.1.0"
+VERSION = "0.1.1"
 
 
 def card(title, description="", suffix=None):
