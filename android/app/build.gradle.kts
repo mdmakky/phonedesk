@@ -14,6 +14,23 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+    // release key from packaging/build-apk.sh: path and password come from the environment, never from files in git
+    val releaseKey = System.getenv("PHONEDESK_KEYSTORE")
+    signingConfigs {
+        create("release") {
+            if (releaseKey != null) {
+                storeFile = file(releaseKey)
+                storePassword = System.getenv("PHONEDESK_KEY_PASSWORD")
+                keyAlias = "phonedesk"
+                keyPassword = System.getenv("PHONEDESK_KEY_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig = if (releaseKey != null) signingConfigs.getByName("release") else null
+        }
+    }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
