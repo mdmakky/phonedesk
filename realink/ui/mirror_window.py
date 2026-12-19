@@ -29,6 +29,11 @@ def gesture(dx, dy, ms):
     return "swipe"
 
 
+def top_pull(y_from, y_to):
+    """A drag from the very top edge downwards (0..1 screen fractions): pull down the notification panel."""
+    return y_from <= 0.04 and y_to - y_from >= 0.1
+
+
 def window_size(width, height, screen_height):
     """Phone-shaped window: 82 % of the monitor height at most, never taller than 900 px."""
     tall = min(900, int(screen_height * 0.82)) - 2 * BEZEL
@@ -80,6 +85,8 @@ class MirrorWindow(Adw.Window):
                                   ("go-home-symbolic", "Home", lambda: self._send(self.companion.key, "home")),
                                   ("view-app-grid-symbolic", "Recent apps",
                                    lambda: self._send(self.companion.key, "recents")),
+                                  ("preferences-system-notifications-symbolic", "Notifications",
+                                   lambda: self._send(self.companion.key, "notifications")),
                                   (None, None, None),
                                   ("window-close-symbolic", "Close", self.close)):
             if icon is None:
@@ -191,6 +198,10 @@ class MirrorWindow(Adw.Window):
         a, b = self._point(x, y), self._point(x + dx, y + dy)
         kind = gesture(dx, dy, ms)
         if a is None:
+            return
+        if kind == "swipe" and b is not None and top_pull(a[1], b[1]):
+            # the phone's own pull-down from the status bar: a dispatched swipe there does not open it
+            self._send(self.companion.key, "notifications")
             return
         if kind == "tap":
             self._send(self.companion.tap, *a)

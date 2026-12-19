@@ -437,7 +437,7 @@ class Companion:
         return self.book
 
 
-KEYS = ("back", "home", "recents", "enter", "backspace")
+KEYS = ("back", "home", "recents", "notifications", "quick_settings", "enter", "backspace")
 
 
 def _unit(value):

@@ -342,6 +342,9 @@ class MirrorTest(unittest.TestCase):
             {"type": "mirror.stop"}])
         with self.assertRaises(ValueError):
             self.c.key("power")
+        self.c.key("notifications")
+        self.c.key("quick_settings")
+        self.assertEqual([m["key"] for _, m in self.server.sent[-2:]], ["notifications", "quick_settings"])
 
     def test_phone_reports_mirroring_ended(self):
         reasons = []
