@@ -80,6 +80,7 @@ class ServerTest(unittest.TestCase):
         c.send({"type": "pair.request", "code": "000000x", **PHONE})
         self.assertEqual(c.receive()["type"], "pair.denied")
         self.assertIsNone(c.receive())
+        self.event("pair.failed")  # the PC hears it, so its pairing dialog can show a fresh code
 
     def test_hello_battery_ring_and_offline(self):
         token = self.paired_token()

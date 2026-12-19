@@ -13,7 +13,7 @@ from ..engine.calls import SERVICE as TELEPHONY, Calls
 from ..engine.phone import ICON_CACHE, Companion, CompanionMessages, CompanionPhotos, _icon_file, send_clipboard, send_files
 from ..link.announce import announce
 from ..link.identity import ensure_identity
-from ..link.pairing import Pairing
+from ..link.pairing import CODE_LIFETIME, Pairing
 from ..link.server import LinkServer
 from ..link.transfer import free_path, safe_name
 from ..engine.phonebook import name_lookup
@@ -575,14 +575,25 @@ class App(Adw.Application):
             if self.pair_dialog:
                 self.pair_dialog.close()
             self.toast(f"{data['name']} paired")
+        elif kind == "pair.failed" and self.pair_dialog and self.pairing.code is None:
+            self._pair()  # too many wrong codes burnt this one: show a fresh code
         return False
 
     def _pair(self):
         if not self.link:
             self.toast("The phone app link could not start")
             return
-        self.pair_dialog = pair_page.present(self.window, self.pairing, self.identity, self.link.port,
-                                             GLib.get_host_name())
+        if self.pair_dialog:
+            self.pair_dialog.close()
+        dialog = self.pair_dialog = pair_page.present(self.window, self.pairing, self.identity, self.link.port,
+                                                      GLib.get_host_name())
+
+        def closed(_d):
+            if self.pair_dialog is dialog:
+                self.pair_dialog = None
+        dialog.connect("closed", closed)
+        # an expired code cannot pair: swap in a fresh one while the dialog stays open
+        GLib.timeout_add_seconds(CODE_LIFETIME, lambda: (self.pair_dialog is dialog and self._pair(), False)[1])
 
     def _phone_clipboard(self, text):
         self._copy(text.encode(), "text/plain;charset=utf-8", Gdk.ContentProvider.new_for_value(text),

@@ -129,6 +129,7 @@ class LinkServer:
                 self.on_event("paired", {k: info[k] for k in ("id", "name", "model")})
             else:
                 conn.sendall(encode({"type": "pair.denied", "reason": "wrong or expired code"}))
+                self.on_event("pair.failed", {})
             return None
         if kind == "hello":
             phone = self.pairing.verify(message.get("token"))
