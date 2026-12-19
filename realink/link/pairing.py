@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from urllib.parse import quote
 
+MAX_WRONG = 5  # wrong codes before an offer is burnt, so a 6-digit code cannot be guessed
 CODE_LIFETIME = 300
 
 
@@ -39,12 +40,18 @@ class Pairing:
     def offer(self):
         self.code = f"{secrets.randbelow(10 ** 6):06d}"
         self.expires = self.clock() + CODE_LIFETIME
+        self.wrong = 0
         return self.code
 
     def accept(self, code, phone):
         valid = (self.code is not None and self.clock() <= self.expires and isinstance(code, str)
                  and hmac.compare_digest(code, self.code))
-        if not valid or not all(isinstance(phone.get(k), str) and phone[k] for k in ("id", "name")):
+        if not valid:
+            self.wrong = getattr(self, "wrong", 0) + 1
+            if self.wrong >= MAX_WRONG:
+                self.code = None  # someone is guessing: the PC must show a new code
+            return None
+        if not all(isinstance(phone.get(k), str) and phone[k] for k in ("id", "name")):
             return None
         self.code = None  # one use
         token = secrets.token_hex(32)

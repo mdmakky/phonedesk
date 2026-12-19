@@ -64,3 +64,19 @@ class PairingTest(unittest.TestCase):
     def test_qr_text(self):
         text = self.p.qr_text("192.168.1.2", 47820, "ab" * 32, "123456", "My PC #1")
         self.assertEqual(text, "realink://pair?h=192.168.1.2&p=47820&f=" + "ab" * 32 + "&c=123456&n=My%20PC%20%231")
+
+
+class GuessingTest(unittest.TestCase):
+    def test_five_wrong_codes_burn_the_offer(self):
+        import tempfile
+        from pathlib import Path
+        from realink.link.pairing import Pairing
+        with tempfile.TemporaryDirectory() as d:
+            p = Pairing(Path(d, "phones.json"))
+            code = p.offer()
+            wrong = f"{(int(code) + 1) % 10 ** 6:06d}"
+            phone = {"id": "p1", "name": "S20"}
+            for _ in range(5):
+                self.assertIsNone(p.accept(wrong, phone))
+            self.assertIsNone(p.accept(code, phone))  # guessing on the network cannot win
+            self.assertIsNotNone(p.accept(p.offer(), phone))  # a fresh code works
