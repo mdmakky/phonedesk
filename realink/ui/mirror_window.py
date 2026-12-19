@@ -1,6 +1,5 @@
 """The phone's screen in a window shaped like the phone: H.264 from the phone app's video connection,
 mouse and keys back to it. No title bar; a small bar of phone buttons appears while the pointer is over it."""
-import math
 import time
 
 import gi
@@ -16,18 +15,11 @@ from .widgets import Adw, Gtk, label  # noqa: E402
 PIPELINE = ("appsrc name=src is-live=true do-timestamp=true format=time "
             "caps=video/x-h264,stream-format=byte-stream,alignment=au ! h264parse ! decodebin ! "
             "queue leaky=downstream max-size-buffers=1 ! videoconvert ! gtk4paintablesink name=sink sync=false")
-MOVE = 10  # px a press may wander and still be a tap
-LONG_MS = 500
 BEZEL = 8  # px of frame around the screen; the window corner is the screen corner plus this
 RAIL = 52  # px of the button rail beside the screen
+TOP_EDGE = 0.04  # top part of the screen where a drag down pulls the notification panel
+MOVE_EVERY = 0.03  # s between live touch moves sent to the phone
 KEYS = {Gdk.KEY_BackSpace: "backspace", Gdk.KEY_Return: "enter", Gdk.KEY_KP_Enter: "enter", Gdk.KEY_Escape: "back"}
-
-
-def gesture(dx, dy, ms):
-    """What a press-and-release on the picture means on the phone."""
-    if math.hypot(dx, dy) < MOVE:
-        return "long" if ms >= LONG_MS else "tap"
-    return "swipe"
 
 
 def top_pull(y_from, y_to):
@@ -107,6 +99,7 @@ class MirrorWindow(Adw.Window):
 
         drag = Gtk.GestureDrag(button=Gdk.BUTTON_PRIMARY)
         drag.connect("drag-begin", self._begin)
+        drag.connect("drag-update", self._update)
         drag.connect("drag-end", self._end)
         self.picture.add_controller(drag)
         back = Gtk.GestureClick(button=Gdk.BUTTON_SECONDARY)
@@ -175,36 +168,47 @@ class MirrorWindow(Adw.Window):
         except EngineError as e:
             self._notice("Phone not connected", str(e), again=True)
 
-    def _point(self, x, y):
+    def _point(self, x, y, clamp=False):
         if not self.size:
             return None
-        return to_phone(x, y, self.picture.get_width(), self.picture.get_height(), *self.size)
+        return to_phone(x, y, self.picture.get_width(), self.picture.get_height(), *self.size, clamp=clamp)
 
     def _begin(self, gesture, x, y):
         gesture.set_state(Gtk.EventSequenceState.CLAIMED)  # every press on the screen belongs to the phone
-        self.start = (x, y, time.monotonic())
         self.picture.grab_focus()
+        a = self._point(x, y)
+        # a press on the very top edge may become the pull-down for the notification panel: decided at release
+        self.start = (x, y, a is not None and a[1] <= TOP_EDGE)
+        self.moved = 0.0
+        if a is not None and not self.start[2]:
+            self._send(self.companion.touch, "down", *a)
+
+    def _update(self, _gesture, dx, dy):
+        if not self.start or self.start[2]:
+            return
+        now = time.monotonic()
+        if now - self.moved < MOVE_EVERY:
+            return  # about 30 moves a second: smooth on the phone without flooding the link
+        self.moved = now
+        b = self._point(self.start[0] + dx, self.start[1] + dy, clamp=True)
+        if b is not None:
+            self._send(self.companion.touch, "move", *b)
 
     def _end(self, _gesture, dx, dy):
         if not self.start:
             return
-        x, y, began = self.start
+        x, y, top = self.start
         self.start = None
-        ms = int((time.monotonic() - began) * 1000)
-        a, b = self._point(x, y), self._point(x + dx, y + dy)
-        kind = gesture(dx, dy, ms)
-        if a is None:
+        a, b = self._point(x, y), self._point(x + dx, y + dy, clamp=True)
+        if a is None or b is None:
             return
-        if kind == "swipe" and b is not None and top_pull(a[1], b[1]):
-            # the phone's own pull-down from the status bar: a dispatched swipe there does not open it
-            self._send(self.companion.key, "notifications")
+        if top:
+            if top_pull(a[1], b[1]):
+                self._send(self.companion.key, "notifications")  # a dispatched swipe there does not open it
+            else:
+                self._send(self.companion.tap, *a)
             return
-        if kind == "tap":
-            self._send(self.companion.tap, *a)
-        elif kind == "long":
-            self._send(self.companion.long_press, *a)
-        elif b is not None:
-            self._send(self.companion.swipe, *a, *b, max(ms, 80))
+        self._send(self.companion.touch, "up", *b)
 
     def _scroll(self, _controller, _dx, dy):
         if self.size:

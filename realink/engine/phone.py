@@ -271,6 +271,12 @@ class Companion:
         """callback(reason): the phone ended mirroring or its user declined it."""
         self.mirror_callbacks.append(callback)
 
+    def touch(self, phase, x, y):
+        """Live touch from the mirror window: down, then moves as the pointer moves, then up."""
+        if phase not in ("down", "move", "up"):
+            raise ValueError(phase)
+        self.send({"type": "input.touch", "phase": phase, "x": _unit(x), "y": _unit(y)})
+
     def tap(self, x, y):
         self.send({"type": "input.tap", "x": _unit(x), "y": _unit(y)})
 

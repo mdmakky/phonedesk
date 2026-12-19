@@ -45,7 +45,50 @@ class RealinkAccessibility : AccessibilityService() {
                 m.optLong("ms", 250).coerceIn(1, 5000))
             "input.key" -> key(m.optString("key"))
             "input.text" -> edit { it + m.optString("text").take(1000) }
+            "input.touch" -> touch(m.optString("phase"), x("x"), y("y"))
         }
+    }
+
+    // one finger held down across messages: each segment continues the last (Android 8+), so the phone
+    // moves while the PC drags. A segment is sent only after the previous one finished, or Android
+    // cancels the stroke; moves that arrive meanwhile collapse into the latest point.
+    private var held: GestureDescription.StrokeDescription? = null
+    private var at = android.graphics.PointF()
+    private var atTime = 0L
+    private var busy = false
+    private var next: Triple<String, Float, Float>? = null
+
+    private fun touch(phase: String, x: Float, y: Float) {
+        if (busy && phase != "down") {
+            next = if (next?.first == "up") next else Triple(phase, x, y)
+            return
+        }
+        val now = android.os.SystemClock.uptimeMillis()
+        val path = Path().apply { moveTo(at.x, at.y); lineTo(x, y) }
+        val ms = (now - atTime).coerceIn(1, 100)
+        val stroke = when (phase) {
+            "down" -> GestureDescription.StrokeDescription(Path().apply { moveTo(x, y) }, 0, 1, true)
+            "move" -> held?.continueStroke(path, 0, ms, true) ?: return
+            "up" -> held?.continueStroke(path, 0, ms, false) ?: return
+            else -> return
+        }
+        held = if (phase == "up") null else stroke
+        at = android.graphics.PointF(x, y)
+        atTime = now
+        busy = true
+        next = null
+        val done = object : GestureResultCallback() {
+            override fun onCompleted(d: GestureDescription?) = after()
+            override fun onCancelled(d: GestureDescription?) { held = null; next = null; busy = false }
+        }
+        if (!dispatchGesture(GestureDescription.Builder().addStroke(stroke).build(), done, null)) {
+            held = null; busy = false
+        }
+    }
+
+    private fun after() {
+        busy = false
+        next?.let { (phase, x, y) -> touch(phase, x, y) }
     }
 
     private fun stroke(path: Path, ms: Long) {

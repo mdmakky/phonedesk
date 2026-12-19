@@ -552,3 +552,20 @@ class CameraTest(unittest.TestCase):
             {"type": "camera.start", "facing": "front", "max": 1280, "fps": 30}, {"type": "camera.stop"}])
         c.handle("message", {"phone": "p1", "type": "camera.stopped", "reason": "permission"})
         self.assertEqual(ended, ["permission"])
+
+
+class TouchTest(unittest.TestCase):
+    def test_live_touch_down_move_up(self):
+        server = FakeServer()
+        server.up.add("p1")
+        c = Companion(server)
+        c.handle("online", {"id": "p1", "name": "S20", "model": ""})
+        c.touch("down", 0.5, 0.9)
+        c.touch("move", 0.5, 1.4)
+        c.touch("up", 0.5, 0.2)
+        with self.assertRaises(ValueError):
+            c.touch("hover", 0.1, 0.1)
+        self.assertEqual([m for _, m in server.sent], [
+            {"type": "input.touch", "phase": "down", "x": 0.5, "y": 0.9},
+            {"type": "input.touch", "phase": "move", "x": 0.5, "y": 1.0},
+            {"type": "input.touch", "phase": "up", "x": 0.5, "y": 0.2}])
